@@ -175,8 +175,8 @@ day of the download in the column **Source**. The prices are list prices of that
 What a subscription covers (column **Includes**) is a summary of pan-os-php (`lib/resources/panw-licences/licences.json`);
 what a bundle holds is read from the description of its part number.
 
-The price list is a PDF: the update downloads it and reads it with the Python module `pypdf` (part of the docker
-image; without docker: `pip3 install pypdf`). Nothing of a price list is shipped with pan-os-php. An administrator puts the host of the list
+The price list is a PDF: the update downloads it and reads it with PHP (`lib/misc-classes/PdfText.php`; no
+program and no Python needed). Nothing of a price list is shipped with pan-os-php. An administrator puts the host of the list
 (`webobjects2.cdw.com`) on the allow list; in offline mode it counts as internet.
 
 **Price lists of the installation** (administrator): the field **Price lists** of the update takes the addresses, one

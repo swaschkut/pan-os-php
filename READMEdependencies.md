@@ -23,7 +23,7 @@ end are made from the code; `tests/test_dependencies.php` fails when they and th
 | `pdo`, `pdo_sqlite` | `php8.5-sqlite3` | part | the database of the config viewer, the local MCP server (`utils/pan-os-php-mcp.php`) |
 | `session` | in PHP | part | login of the config viewer |
 | `pcntl`, `posix` | in `php8.5-cli` / `php8.5-common` | part | workers, runs and SSH sessions of the config viewer, MCP server; `posix` also for the folder of temporary files. Not on Windows |
-| `zlib` | in PHP | part | `chainguard`, best practice checks of SCM |
+| `zlib` | in PHP | part | `chainguard`, best practice checks of SCM, the price list (PDF) of `type=panw-data` |
 | `ffi` | in `php8.5-common` | part | gives memory back to Linux after a large configuration, memory figures of `debugLoadTime`; without it: nothing is missing |
 
 phpseclib (`composer.json`) does the SSH connections: `type=ssh-connector`, `gratuitous-arp`, `url-check lookup=ssh`, tab SSH of the
@@ -33,19 +33,19 @@ config viewer. A plug-in needs no other extension than these (migration plug-in:
 
 ## Python
 
-Two types start Python, `type=html-merger` and `type=panw-data`:
+Only `type=html-merger` starts Python:
 
 | Script | Started by | Modules (Ubuntu package) |
 |---|---|---|
 | `utils/common/html/HTMLExcelMerge.py` | `type=html-merger` - also as a step of `type=playbook` (visibility, best practice …) and of the config viewer: one Excel file from the HTML exports | `lxml` (`python3-lxml`), `xlsxwriter` (`python3-xlsxwriter`) |
 | `utils/common/html/HTML_introduction.py` | `type=html-merger`: the page with the overview | `lxml` |
-| `lib/misc-classes/panw-data/pdf-text.py` | `type=panw-data source=licences`, tab PANW data of the config viewer: the text of the price list (PDF) | `pypdf` (`python3-pypdf`) |
 
 For development only, by hand: `utils/develop/scm/build-scm-schema.py` (`yaml`; makes `lib/resources/scm/scm-ngfw-config-schema.json`), `build-scm-ui-schema.py`, `scm/test/*.py` (nothing
 besides Python).
 
 **Not used, not in the image any more:** `bs4` (BeautifulSoup, brought `soupsieve`; `lxml` reads the tables alone), `pandas` (was imported, never called), `numpy`, `requests`, `netaddr`, `plotly`, `pip`, the program
-`pdftotext` (`poppler-utils`, 25 packages: `pypdf` reads the price list).
+`pdftotext` (`poppler-utils`, 25 packages) and
+`pypdf` (about 50 reported holes in the version of Ubuntu): `lib/misc-classes/PdfText.php` reads the price list, PHP only.
 Ubuntu installed about 70 further Python packages with them (matplotlib, scipy, pillow, tables, …), a C compiler and - with the package
 `php8.5` instead of `php8.5-cli` - the Apache web server.
 
@@ -69,13 +69,14 @@ A scanner takes the version a Python package names itself (`pypi / pillow / 12.1
 Ubuntu puts the correction into its own package and keeps the number (`12.1.1-2ubuntu1.6`): the scanner still reports the hole. What
 Ubuntu says about a CVE: `https://ubuntu.com/security/<CVE>`. In the container: `dpkg -s python3-<name>` for the version of Ubuntu.
 Best is a package that is not there: every new one needs a reason in this file.
+Before a new one goes in: what is reported for exactly the version Ubuntu ships (`https://osv.dev`).
 
 What a scan of `docker/Dockerfile` can still report (2026-12-31): the Go libraries inside `docker compose` (`golang …`; corrected only by a
 new version of docker compose), the Ubuntu base image, `pypi / lxml` 6.0.2 (corrected by Ubuntu in `6.0.2-1ubuntu0.1`).
 
 ## Weight of the packages
 
-`docker/Dockerfile` installs 106 packages (about 185 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
+`docker/Dockerfile` installs 105 packages (about 185 MB) on top of Ubuntu 26.04. How many go away without one entry of the list, measured
 on 2026-12-31 (amd64). Packages two entries need together are not in the table:
 
 | Entry | Packages | Size | Brings |
@@ -95,7 +96,7 @@ on 2026-12-31 (amd64). Packages two entries need together are not in the table:
 
 | Image | Without |
 |---|---|
-| `Dockerfile_root_user` | `sqlite3`, `gd`, `pypdf`, `docker` |
+| `Dockerfile_root_user` | `sqlite3`, `gd`, `docker` |
 | `Dockerfile-cli-ubuntu26`, `-main_amd`, `-main_arm64v8`, `Dockerfile_UID_GUI` | the same and `ldap` |
 | `Dockerfile-php`, `-php85`, `-php_amd`, `-php_arm64v8` | the same, Python (`type=html-merger`) and `jq`; `ldap` only in `Dockerfile-php` |
 
@@ -114,7 +115,7 @@ A new package goes into this file and into the Dockerfile, with `--no-install-re
 | `dom` | many: `examples/outdated/`, `lib/device-and-system-classes/`, `lib/misc-classes/`, `lib/network-classes/`, `lib/object-classes/`, `lib/resources/`, `lib/rule-classes/`, `utils/common/`, `utils/develop/`, `utils/lib/` |
 | `ffi` | `lib/misc-classes/PH.php` |
 | `gd` | `lib/misc-classes/panw-data/PanwDataHardware.php` |
-| `iconv` | `lib/misc-classes/trait/ObjectWithDescription.php` |
+| `iconv` | `lib/misc-classes/PdfText.php`, `lib/misc-classes/trait/ObjectWithDescription.php` |
 | `ldap` | `utils/common/actions-rule.php`, `utils/develop/ldap/ldap_groups.php`, `utils/develop/ldap/ldap_groups_per_users_sort.php`, `utils/develop/ldap/ldap_user_per_group.php`, `utils/develop/ldap/ldap_user_per_group_table.php`, `utils/develop/ldap/ldap_validation.php`, `utils/lib/LDAPQUERY__.php` |
 | `libxml` | `lib/misc-classes/ConfigObjectMerge.php`, `lib/misc-classes/ConfigObjectSplit.php`, `lib/misc-classes/DH.php`, `lib/misc-classes/PanwData.php`, `lib/resources/panos_release_notes/classes/panos_release_misc.php`, `lib/rule-classes/Rule.php`, `utils/common/actions-device.php`, `utils/common/actions-rule.php`, `utils/lib/CONFIGSPLIT__.php`, `utils/lib/ExportToHtmlHelper.php` |
 | `mbstring` | many: `lib/helper-classes/`, `lib/misc-classes/`, `lib/rule-classes/`, `utils/common/`, `utils/develop/`, `utils/lib/` |
@@ -129,14 +130,13 @@ A new package goes into this file and into the Dockerfile, with `--no-install-re
 | `tokenizer` | `utils/develop/dependencies/dependencies.php` |
 | `xmlreader` | `lib/misc-classes/PH.php`, `utils/develop/config-viewer/lib/ViewerApp.php`, `utils/develop/config-viewer/lib/ViewerAppContentData.php`, `utils/lib/PLAYBOOK__.php` |
 | `zip` | `lib/misc-classes/PanAPIOffline.php`, `lib/misc-classes/PanwData.php`, `lib/misc-classes/SupportFile.php`, `lib/misc-classes/panw-data/PanwSupportStore.php`, `utils/develop/config-viewer/lib/ViewerAppContentData.php`, `utils/develop/config-viewer/lib/ViewerAppJobs.php`, `utils/develop/config-viewer/lib/ViewerAppScmTab.php`, `utils/lib/IDMZ_ONBOARDING__.php`, `utils/lib/MAXMIND__.php`, `utils/lib/SUPPORTFILE__.php` |
-| `zlib` | `lib/misc-classes/ChainGuard.php`, `utils/develop/sase/scm/lib/SCMBestPracticeChecks.php` |
+| `zlib` | `lib/misc-classes/ChainGuard.php`, `lib/misc-classes/PdfText.php`, `utils/develop/sase/scm/lib/SCMBestPracticeChecks.php` |
 
 ### Python module → files
 
 | Module | Files |
 |---|---|
 | `lxml` | `utils/common/html/HTMLExcelMerge.py`, `utils/common/html/HTML_introduction.py` |
-| `pypdf` | `lib/misc-classes/panw-data/pdf-text.py` |
 | `xlsxwriter` | `utils/common/html/HTMLExcelMerge.py` |
 | `yaml` | `utils/develop/scm/build-scm-schema.py` |
 

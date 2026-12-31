@@ -625,8 +625,8 @@ UTIL:
   READMEdependencies.md: how many packages each entry of the image brings. Needs a new image
 * docker images | vim-tiny instead of vim (about 48 MB less): the command vim stays, without syntax colours and help. Needs a new image
 * install.sh deleted (Arch Linux with PHP 8.3 - pan-os-php needs PHP 8.5): use the docker image, on macOS utils/develop/install_script_mac_ventura.sh
-* SECURITY | docker/Dockerfile: without poppler-utils (pdftotext) and the 24 packages it needs (GnuPG, NSS, Cairo ...) - type=panw-data source=licences reads the PDF of the price list with the Python module pypdf (python3-pypdf; without docker: pip3 install pypdf).
-  Reading a list of 400 pages takes about 25 seconds instead of one. Needs a new image
+* SECURITY | docker/Dockerfile: without poppler-utils (pdftotext) and the 24 packages it needs (GnuPG, NSS, Cairo ...) - type=panw-data source=licences reads the PDF of the price list with PHP (lib/misc-classes/PdfText.php), no program and no Python module needed.
+  Reading a list of 400 pages takes about 10 seconds. test: tests/test_pdf_text.php. Needs a new image
 
 BUGFIX:
 * type=panw-data source=licences | group and product were one text when the group fills its column ("HW Accessory Accessories"): 63 part numbers of the default list

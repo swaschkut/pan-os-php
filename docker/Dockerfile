@@ -18,7 +18,7 @@ SHELL ["/bin/bash", "-c"]
 
 
 # only what pan-os-php uses, without the packages Ubuntu recommends besides them (a compiler, a web server, matplotlib, scipy
-# ... came with them). Python is for type=html-merger (lxml, xlsxwriter) and the price list of type=panw-data (pypdf)
+# ... came with them). Python is for type=html-merger only: lxml, xlsxwriter
 RUN export DEBIAN_FRONTEND=noninteractive \
   && apt-get update \
   && apt-get upgrade -y \
@@ -41,7 +41,6 @@ RUN export DEBIAN_FRONTEND=noninteractive \
     php$php_var-gd \
     python3 \
     python3-lxml \
-    python3-pypdf \
     python3-xlsxwriter \
     jq \
   && ln -s vim.tiny /usr/bin/vim \

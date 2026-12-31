@@ -1403,7 +1403,7 @@ $fput( $T . 'ngfw/release-notes/12-1/defaults/changes-to-default-behavior-in-pan
 $fput( $T . 'pan-os/11-2/pan-os-release-notes/changes-to-default-behavior/changes-to-default-behavior-in-pan-os-11-2.html', '<html><body><table><tr><th>Feature</th><th>Change</th></tr>'
     . '<tr class="row"><td class="entry"><div class="p"><b>Example timer</b></div></td><td class="entry"><div class="p">In 11.2.2 and earlier the timer is one second.</div><div class="p">In 11.2.3 and later it is 30 seconds.</div></td></tr></table></body></html>' );
 // ---- licences: the part numbers of a price list, the overview of the licences, where the data comes from
-// a synthetic price list as text in the layout of its pages (what pdf-text.py gives): header, rows with part number
+// a synthetic price list as text in the layout of its pages (what PdfText gives): header, rows with part number
 // and prices, a description over several lines (the lines before its row), a part number without a price
 $priceList = function( float $factor, array $more = array(), string $top = '' ) {
     $out = $top . "   Group          Product                       Model     Part Name                       Description                                   USD Global Price    CAD Global Price\n";
@@ -1430,35 +1430,29 @@ $priceList = function( float $factor, array $more = array(), string $top = '' ) 
 };
 PanwData::source( 'licences' );
 // a PDF made here (two rows, a description over two lines, columns close to each other)
-exec( 'python3 -c "import pypdf" 2>&1', $pyOut, $pyRc );
-if( $pyRc !== 0 )
-    echo "skip the PDF of a price list: python3 without pypdf\n";
-else
+$c = '';
+foreach( array( array( 750, array( 'Group', 'Product', 'Model', 'Part Name', 'Description', 'USD Global Price', 'CAD Global Price' ) ),
+    array( 738, array( 4 => 'Rack kit (4 post) for' ) ), array( 728, array( 'HW Accessory', 'Accessories', 'PA-9410', 'PAN-PA-9410-RACK4', 'one PA-9410', '180', '$245.96' ) ),
+    array( 716, array( 'Subscription', 'DLP', 'PA-9410', 'PAN-PA-9410-DLP', 'PA-9410, DLP, 1 year', '1200', '$1,639.70' ) ) ) as $l )
+    foreach( $l[1] as $k => $v )
+        $c .= 'BT /F1 8 Tf ' . array( 20, 72, 150, 210, 320, 450, 540 )[$k] . ' ' . $l[0] . ' Td (' . addcslashes( $v, '()\\' ) . ") Tj ET\n";
+$pdf = "%PDF-1.4\n";
+$at = array();
+foreach( array( '<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 620 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    '<</Length ' . strlen( $c ) . ">>stream\n" . $c . 'endstream', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>' ) as $k => $o )
 {
-    $c = '';
-    foreach( array( array( 750, array( 'Group', 'Product', 'Model', 'Part Name', 'Description', 'USD Global Price', 'CAD Global Price' ) ),
-        array( 738, array( 4 => 'Rack kit (4 post) for' ) ), array( 728, array( 'HW Accessory', 'Accessories', 'PA-9410', 'PAN-PA-9410-RACK4', 'one PA-9410', '180', '$245.96' ) ),
-        array( 716, array( 'Subscription', 'DLP', 'PA-9410', 'PAN-PA-9410-DLP', 'PA-9410, DLP, 1 year', '1200', '$1,639.70' ) ) ) as $l )
-        foreach( $l[1] as $k => $v )
-            $c .= 'BT /F1 8 Tf ' . array( 20, 80, 150, 210, 320, 450, 540 )[$k] . ' ' . $l[0] . ' Td (' . addcslashes( $v, '()\\' ) . ") Tj ET\n";
-    $pdf = "%PDF-1.4\n";
-    $at = array();
-    foreach( array( '<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 620 800]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
-        '<</Length ' . strlen( $c ) . ">>stream\n" . $c . 'endstream', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>' ) as $k => $o )
-    {
-        $at[] = strlen( $pdf );
-        $pdf .= ( $k + 1 ) . " 0 obj" . $o . " endobj\n";
-    }
-    $x = strlen( $pdf );
-    $pdf .= "xref\n0 6\n0000000000 65535 f \n" . implode( '', array_map( function( $o ) { return sprintf( "%010d 00000 n \n", $o ); }, $at ) ) . "trailer<</Size 6/Root 1 0 R>>\nstartxref\n" . $x . "\n%%EOF\n";
-    $pr = PanwDataLicences::parse( PanwDataLicences::pdfText( $pdf ) );
-    eq( array( $pr['columns'], $pr['rows'], $pr['skipped'] ), array( array( 'USD', 'CAD' ), array(
-        array( 'group' => 'HW Accessory', 'product' => 'Accessories', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-RACK4', 'description' => 'Rack kit (4 post) for one PA-9410', 'prices' => array( 'USD' => 180.0, 'CAD' => 245.96 ) ),
-        array( 'group' => 'Subscription', 'product' => 'DLP', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-DLP', 'description' => 'PA-9410, DLP, 1 year', 'prices' => array( 'USD' => 1200.0, 'CAD' => 1639.7 ) ) ), 0 ), 'licences: the rows of a PDF' );
-    $err = '';
-    try { PanwDataLicences::pdfText( '%PDF-1.4 broken' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
-    eq( strpos( $err, 'price list: the PDF can not be read (1)' ), 0, 'licences: a broken PDF is named, nothing is taken from it' );
+    $at[] = strlen( $pdf );
+    $pdf .= ( $k + 1 ) . " 0 obj" . $o . " endobj\n";
 }
+$x = strlen( $pdf );
+$pdf .= "xref\n0 6\n0000000000 65535 f \n" . implode( '', array_map( function( $o ) { return sprintf( "%010d 00000 n \n", $o ); }, $at ) ) . "trailer<</Size 6/Root 1 0 R>>\nstartxref\n" . $x . "\n%%EOF\n";
+$pr = PanwDataLicences::parse( PanwDataLicences::pdfText( $pdf ) );
+eq( array( $pr['columns'], $pr['rows'], $pr['skipped'] ), array( array( 'USD', 'CAD' ), array(
+    array( 'group' => 'HW Accessory', 'product' => 'Accessories', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-RACK4', 'description' => 'Rack kit (4 post) for one PA-9410', 'prices' => array( 'USD' => 180.0, 'CAD' => 245.96 ) ),
+    array( 'group' => 'Subscription', 'product' => 'DLP', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-DLP', 'description' => 'PA-9410, DLP, 1 year', 'prices' => array( 'USD' => 1200.0, 'CAD' => 1639.7 ) ) ), 0 ), 'licences: the rows of a PDF' );
+$err = '';
+try { PanwDataLicences::pdfText( '%PDF-1.4 broken' ); } catch( RuntimeException $e ) { $err = $e->getMessage(); }
+eq( strpos( $err, 'price list: the PDF can not be read - PDF: ' ), 0, 'licences: a broken PDF is named, nothing is taken from it' );
 $pl = PanwDataLicences::parse( $priceList( 1 ) );
 eq( array( $pl['columns'], count( $pl['rows'] ), $pl['skipped'], $pl['effective'], $pl['rows'][17], $pl['rows'][1]['prices'] ),
     array( array( 'USD', 'CAD' ), 61, 1, '', array( 'group' => 'Subscription', 'product' => 'Subscription Bundle', 'model' => 'PA-9410', 'sku' => 'PAN-PA-9410-BND-PRECISIONAI',
