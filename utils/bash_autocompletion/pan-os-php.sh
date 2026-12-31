@@ -59,7 +59,7 @@ _pan_os_php() {
     shadow-enablexmlduplicatesdeletion shadow-ignoreinvalidaddressobjects
     shadow-reducexml shadow-bpjsonfile shadow-displayxmlnode
     shadow-loaddghierarchy shadow-loadreduce shadow-nojson shadow-saseapiqa shadow-multivsys
-    shadow-hideemptycolumns
+    shadow-hidenotapplicablecolumns
 )
 
 # Remove already-used args from default suggestion list
@@ -267,7 +267,7 @@ elif [[ -n "${BASH_VERSION}" ]]; then
             'shadow-ignoreinvalidaddressobjects' 'shadow-json' 'shadow-reducexml'
             'shadow-bpjsonfile' 'shadow-displayxmlnode' 'shadow-loaddghierarchy'
             'shadow-loadreduce' 'shadow-nojson' 'shadow-saseapiqa' 'shadow-multivsys'
-            'shadow-hideemptycolumns'
+            'shadow-hidenotapplicablecolumns'
             'outputformatset='
             'stats' 'template=' 'version' 'changelog'
             'ruletype=' 'securityprofiletype=' 'devicetype='

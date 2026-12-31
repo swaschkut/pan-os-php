@@ -6163,7 +6163,10 @@ RuleCallContext::$supportedActions[] = array(
         }
 
         require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
-        ExportToHtmlHelper::writeHtmlExport($filename, $tableHeaders, $lines);
+        $perKind = array();
+        foreach( (array)$context->ruleList as $rule )
+            $perKind[get_class($rule)] = $context->columnsNeverApplying( $rule );
+        ExportToHtmlHelper::writeHtmlExport($filename, $tableHeaders, $lines, '', ExportToHtmlHelper::neverApply( $perKind ));
     },
     'args' => array(
         'filename' => array('type' => 'string', 'default' => '*nodefault*'),

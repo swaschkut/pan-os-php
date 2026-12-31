@@ -147,9 +147,9 @@ class PH
                     $argc--;
                 continue;
             }
-            elseif( $arg == 'shadow-hideemptycolumns' )
+            elseif( $arg == 'shadow-hidenotapplicablecolumns' )
             {
-                PH::$shadow_hideemptycolumns = TRUE;
+                PH::$shadow_hidenotapplicablecolumns = TRUE;
                 unset(PH::$argv[$argIndex]);
                 if( !isset( $_SERVER['REQUEST_METHOD'] ) )
                     $argc--;
@@ -285,8 +285,8 @@ class PH
     public static $shadow_displayxmlnode = FALSE;
 
     public static $shadow_loadreduce = FALSE;
-    /** shadow-hideemptycolumns: an export leaves out the columns that are empty or '---' in every row ( ExportToHtmlHelper ) */
-    public static $shadow_hideemptycolumns = FALSE;
+    /** shadow-hidenotapplicablecolumns: an export leaves out the columns that can hold nothing for the kind of rows it has ( ExportToHtmlHelper::neverApply() ) */
+    public static $shadow_hidenotapplicablecolumns = FALSE;
     public static $shadow_loaddghierarchy = FALSE;
     public static $shadow_multivsys = FALSE;
 
@@ -778,7 +778,7 @@ class PH
         PH::$args = array();
         PH::$argv = array();
         // of one run only: the steps of a playbook run one after the other in one process
-        PH::$shadow_hideemptycolumns = FALSE;
+        PH::$shadow_hidenotapplicablecolumns = FALSE;
 
         PH::$argv = $argv;
 

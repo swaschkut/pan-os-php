@@ -356,6 +356,35 @@ class RuleCallContext extends CallContext
         return $v === null ? '' : $v;
     }
 
+    /**
+     * the columns of exportToExcel / exportToHtml a rule of this type can never fill in this kind of configuration - not the
+     * ones that are only empty here ( schedule, … ), nor a field of the type the export does not read
+     * @return string[]
+     */
+    public function columnsNeverApplying( $rule ): array
+    {
+        $columns = array();
+        if( !$rule->isNatRule() )
+            array_push( $columns, 'nat_rule_type', 'dst_interface', 'snat_type', 'snat_address', 'snat_address_resolved_sum', 'snat_interface', 'bidir_nat',
+                'dnat_type', 'dnat_host', 'dnat_host_resolved_sum', 'dnat_port', 'dnat_distribution' );
+        if( !$rule->isDecryptionRule() )
+            array_push( $columns, 'decryption_rule_type', 'decryption-certificate', 'certificate-not-valid-before', 'certificate-not-valid-after' );
+        if( !$rule->isSecurityRule() && !$rule->isDefaultSecurityRule() )
+            array_push( $columns, 'security-profile', 'virus-profile', 'spyware-profile', 'vulnerability-profile', 'url-filtering-profile', 'file-blocking-profile',
+                'wildfire-analysis-profile', 'data-filtering-profile', 'dns-security-profile', 'virus-and-wildfire-analysis-profile' );
+        // pre / post rules and targets: Panorama; SCM has pre / post rules, but no target ( rule schemas of its API )
+        if( $this->deviceType === 'firewall' )
+            array_push( $columns, 'rulebase', 'target' );
+        elseif( $this->deviceType === 'scm' )
+        {
+            $columns[] = 'target';
+            // the rule schemas of SCM: group_tag of application override and authentication rules only
+            if( !$rule->isAppOverrideRule() && !( $rule instanceof AuthenticationRule ) )
+                $columns[] = 'grouptag';
+        }
+        return $columns;
+    }
+
     /** a field value of ruleFieldValue() as the HTML cell ruleFieldHtmlExport() gives */
     public function htmlCell($value, $nowrap = TRUE)
     {

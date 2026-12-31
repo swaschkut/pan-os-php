@@ -53,11 +53,12 @@ class ExportToHtmlHelper
      * @param string $headers  HTML <th> elements for the table header row
      * @param string $lines    HTML <tr> elements for the table body
      * @param string $extraJs  Optional JS appended after sticky-header init
+     * @param array  $neverApply  neverApply(): the columns shadow-hidenotapplicablecolumns leaves out
      * @return string          Complete HTML document as a string
      */
-    public static function buildHtmlExport(string $headers, string $lines, string $extraJs = ''): string
+    public static function buildHtmlExport(string $headers, string $lines, string $extraJs = '', array $neverApply = array()): string
     {
-        list( $headers, $lines ) = self::withoutEmptyColumns( $headers, $lines );
+        list( $headers, $lines ) = self::withoutNotApplicable( $headers, $lines, $neverApply );
 
         // the same table as data for the JSON output (shadow-json: "export-table") - e.g. the config viewer shows
         // the additional fields of exportToExcel as columns of its list, from this one code path
@@ -85,14 +86,27 @@ class ExportToHtmlHelper
     }
 
     /**
-     * shadow-hideemptycolumns: the table without the columns that are empty or '---' in every row, as the check box of the
-     * page type=html-merger writes hides them. Unchanged: without the argument, without a row, and when a row does not
-     * have a cell for every column.
+     * the columns that can hold nothing for any kind of row a report has - for writeHtmlExport() / buildHtmlExport()
+     * @param array $perKind kind of row the report has => names of the columns this kind can never fill ( by its nature, not:
+     *                       empty in this configuration )
+     * @return string[] the columns none of the kinds can fill
+     */
+    public static function neverApply(array $perKind): array
+    {
+        if( count( $perKind ) === 0 )
+            return array();
+        return array_values( count( $perKind ) === 1 ? reset( $perKind ) : array_intersect( ...array_values( $perKind ) ) );
+    }
+
+    /**
+     * shadow-hidenotapplicablecolumns: the table without the columns the report names as never applying to its rows. A column that is only
+     * empty in this configuration stays; so does a named one that holds a value after all. Unchanged: without the
+     * argument, without a row, and when a row does not have a cell for every column.
      * @return array array( headers, lines )
      */
-    private static function withoutEmptyColumns(string $headers, string $lines): array
+    private static function withoutNotApplicable(string $headers, string $lines, array $neverApply): array
     {
-        if( !class_exists( 'PH', FALSE ) || !PH::$shadow_hideemptycolumns )
+        if( count( $neverApply ) === 0 || !class_exists( 'PH', FALSE ) || !PH::$shadow_hidenotapplicablecolumns )
             return array( $headers, $lines );
         $heads = self::cellsOf( $headers, 'th' );
         // the cells of all rows one after the other, and where a row starts
@@ -109,7 +123,11 @@ class ExportToHtmlHelper
                 return array( $headers, $lines );
         }
 
-        $used = array();
+        $names = array();
+        foreach( $heads as $head )
+            $names[] = trim( html_entity_decode( strip_tags( substr( $headers, $head[0], $head[1] - $head[0] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+        // a column stays: not named by the report, or a value in it
+        $used = array_diff_key( array_fill( 0, $columns, TRUE ), array_intersect( $names, $neverApply ) );
         foreach( $cells as $i => $cell )
             if( !isset( $used[$i % $columns] ) )
             {
@@ -117,7 +135,7 @@ class ExportToHtmlHelper
                 if( !in_array( trim( $text, " \t\n\r\0\x0B\u{A0}" ), array( '', '---' ), TRUE ) )
                     $used[$i % $columns] = TRUE;
             }
-        if( count( $used ) === 0 || count( $used ) === $columns )
+        if( count( $used ) === $columns )
             return array( $headers, $lines );
 
         $keep = function( string $html, array $list ) use ( $used, $columns ): string {
@@ -131,11 +149,8 @@ class ExportToHtmlHelper
                 }
             return $out . substr( $html, $last );
         };
-        $names = array();
-        foreach( $heads as $i => $head )
-            if( !isset( $used[$i] ) )
-                $names[] = trim( html_entity_decode( strip_tags( substr( $headers, $head[0], $head[1] - $head[0] ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-        PH::print_stdout( " - shadow-hideemptycolumns: " . count( $names ) . " empty column(s) left out: " . implode( ", ", $names ) );
+        $names = array_diff_key( $names, $used );
+        PH::print_stdout( " - shadow-hidenotapplicablecolumns: " . count( $names ) . " column(s) left out, they never apply to these rows: " . implode( ", ", $names ) );
         return array( $keep( $headers, $heads ), $keep( $lines, $cells ) );
     }
 
@@ -240,10 +255,10 @@ class ExportToHtmlHelper
      * @param string $lines     HTML <tr> elements for the table body
      * @param string $extraJs   Optional JS appended after sticky-header init
      */
-    public static function writeHtmlExport(string $filename, string $headers, string $lines, string $extraJs = ''): void
+    public static function writeHtmlExport(string $filename, string $headers, string $lines, string $extraJs = '', array $neverApply = array()): void
     {
         #file_put_contents($filename, self::buildHtmlExport($headers, $lines, $extraJs));
-        list( $headers, $lines ) = self::withoutEmptyColumns( $headers, $lines );
+        list( $headers, $lines ) = self::withoutNotApplicable( $headers, $lines, $neverApply );
 
         // Excel opens a .xls name as a sheet: with nowrap it shows only the first line of a cell and the row cannot be
         // resized (the lines stay in one cell: "br { mso-data-placement: same-cell; }" of the template)

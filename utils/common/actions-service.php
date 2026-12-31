@@ -637,7 +637,12 @@ ServiceCallContext::$supportedActions[] = array(
         }
 
         require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
-        ExportToHtmlHelper::writeHtmlExport($filename, $headers, $lines);
+        // the columns a kind of object can never fill
+        $perKind = array();
+        foreach( (array)$context->objectList as $object )
+            $perKind[$object->isGroup() ? 'group' : 'service'] = $object->isGroup() ? array( 'dport', 'sport', 'timeout', 'description' )
+                : array( 'members', 'member type', 'members count', 'nested members srv resolution', 'nested members', 'parent of nested member', 'nested members location resolution', 'nested members count' );
+        ExportToHtmlHelper::writeHtmlExport($filename, $headers, $lines, '', ExportToHtmlHelper::neverApply( $perKind ));
     },
     'args' => array('filename' => array('type' => 'string', 'default' => '*nodefault*'),
         'additionalFields' =>

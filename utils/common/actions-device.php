@@ -2294,7 +2294,19 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
         }
 
         require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
-        ExportToHtmlHelper::writeHtmlExport($filename, $headers, $lines);
+        // the columns a kind of device can never fill
+        $firewalls = array( 'firewalls', 'firewalls_model', 'firewalls_software_version' );
+        $columnsOfKind = array(
+            'Container' => array( 'attached to' ),
+            'DeviceCloud' => array_merge( array( 'attached to', 'folder_level' ), $firewalls ),
+            'DeviceOnPrem' => array( 'attached to', 'folder_level' ),
+            'Snippet' => array_merge( array( 'parent', 'snippets', 'folder_level', 'path' ), $firewalls ),
+            'ManagedDevice' => array( 'child-devicegroup' ), 'TemplateStack' => array( 'child-devicegroup' ),
+            'Template' => array( 'child-devicegroup' ), 'LogCollectorGroup' => array( 'child-devicegroup' ) );
+        $perKind = array();
+        foreach( $objectList as $object )
+            $perKind[get_class($object)] = $columnsOfKind[get_class($object)] ?? array();
+        ExportToHtmlHelper::writeHtmlExport($filename, $headers, $lines, '', ExportToHtmlHelper::neverApply( $perKind ));
     },
     'args' => array('filename' => array('type' => 'string', 'default' => '*nodefault*'),
         'additionalFields' =>

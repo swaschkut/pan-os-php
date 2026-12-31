@@ -1,0 +1,71 @@
+
+*********** scm_device_probe.php **************
+
+ - Reading XML file from disk... /Users/svenwaschkut/Documents/PAN-scripting/pan-os-php/utils/lib/../develop/buckbeak_baseconfig.xml
+ - Loading configuration through PAN-OS-PHP library... 
+ - Detected platform type is 'buckbeak'
+ - No 'location' provided so using default ='All'
+ - No 'template' provided so using default ='any'
+
+SNIPPET: default
+     1 / 6
+     starttime: 2026-12-31 12:02:23
+     runtime: 0 seconds [until now: 0 minutes]
+
+SNIPPET: Web-Security-Default
+     2 / 6
+     starttime: 2026-12-31 12:02:23
+     runtime: 0 seconds [until now: 0 minutes]
+
+SNIPPET: hip-default
+     3 / 6
+     starttime: 2026-12-31 12:02:23
+     runtime: 0 seconds [until now: 0 minutes]
+
+SNIPPET: dlp-predefined-snippet
+     4 / 6
+     starttime: 2026-12-31 12:02:23
+     runtime: 0 seconds [until now: 0 minutes]
+
+SNIPPET: predefined-snippet
+     5 / 6
+     starttime: 2026-12-31 12:02:23
+     runtime: 0 seconds [until now: 0 minutes]
+
+CONTAINER: All
+     6 / 6
+     starttime: 2026-12-31 12:02:23
+     runtime: 0 seconds [until now: 0 minutes]
+
+ overall runtime: 0 seconds
+ overall runtime: 0 minutes
+
+ firewalls in the folder list: 186, in the device list: 181, left out: 5
+ device list with pagination=false: HTTP 200, 181 entries
+ * …2421 PA-440 - in the device list, to compare; id of the folder is not id of the device
+     device by id   HTTP 500, not found
+     device by name HTTP 200, found, model PA-440, software version 11.2.4-h7
+     folder by id   HTTP 200, found, model PA-440, software version -
+ * …1A6F CNGFW-Azure - left out of the device list
+     device by id   HTTP 500, not found
+     device by name HTTP 200, not found
+     folder by id   HTTP 200, found, model CNGFW-Azure, software version -
+ * …5995 CNGFW-Azure - left out of the device list
+     device by id   HTTP 500, not found
+     device by name HTTP 200, not found
+     folder by id   HTTP 200, found, model CNGFW-Azure, software version -
+ * …8881 CNGFW-Azure - left out of the device list
+     device by id   HTTP 500, not found
+     device by name HTTP 200, not found
+     folder by id   HTTP 200, found, model CNGFW-Azure, software version -
+ * …DE5C CNGFW-Azure - left out of the device list
+     device by id   HTTP 500, not found
+     device by name HTTP 200, not found
+     folder by id   HTTP 200, found, model CNGFW-Azure, software version -
+ * …0595 PA-440 - left out of the device list
+     device by id   HTTP 500, not found
+     device by name HTTP 200, not found
+     folder by id   HTTP 200, found, model PA-440, software version -
+
+************* END OF SCRIPT scm_device_probe.php ************
+
