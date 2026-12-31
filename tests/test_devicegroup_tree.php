@@ -69,7 +69,7 @@ $tree = array( 'shared', 'EMEA', 'Site-2', 'Site-10', 'Lab <a> & b', 'NAM' );
 $r = $rows( '' );
 eq( $column( $r, 'name' ), $tree, 'shared, then each device group after its parent, the ones of a parent by name' );
 eq( $column( $r, 'ID' ), array( '1', '2', '3', '4', '5', '6' ), 'numbered in this order' );
-eq( $column( $r, 'dg_level' ), array( '1', '2', '3', '3', '4', '2' ), 'dg_level: shared is 1' );
+eq( $column( $r, 'dg_level' ), array( '---', '1', '2', '2', '3', '1' ), 'dg_level: the top device groups are 1, shared is no level' );
 eq( $column( $r, 'parent' ), array( '---', 'shared', 'EMEA', 'EMEA', 'Site-10', 'shared' ), 'parent' );
 eq( array( $r[0]['path'], $r[4]['path'] ), array( 'shared', 'shared > EMEA > Site-10 > Lab <a> & b' ), 'path' );
 eq( array( $r[0]['child-devicegroup'], $r[1]['child-devicegroup'], $r[0]['managed-device'], $r[4]['managed-device'] ), array( 'EMEA|NAM', 'Site-10|Lab <a> & b|Site-2', '---', '001122334402 [vsys1]' ),
@@ -80,7 +80,7 @@ eq( $m[1], array( '1.5', '3', '3', '4.5', '1.5' ), 'the name is indented by its 
 $levels = array();
 foreach( array( 2, 3, 4 ) as $l )
     $levels[$l] = array_unique( $column( $rows( escapeshellarg( 'filter=(level = ' . $l . ')' ) ), 'dg_level' ) );
-eq( $levels, array( 2 => array( '2' ), 3 => array( '3' ), 4 => array( '4' ) ), 'dg_level is the level of the filter; with a filter no row for shared' );
+eq( $levels, array( 2 => array( '1' ), 3 => array( '2' ), 4 => array( '3' ) ), 'the filter level counts shared: one higher than dg_level; with a filter no row for shared' );
 eq( $column( $rows( escapeshellarg( 'filter=(name regex /Site|Lab/)' ) ), 'name' ), array( 'Site-2', 'Site-10', 'Lab <a> & b' ), 'with a filter: the same order' );
 $a = $rows( 'devicetype=any', 'o.html', ',WhereUsed|UsedInLocation' );
 eq( array( array_slice( $column( $a, 'name' ), 0, 7 ), $a[6]['path'], count( $a ) ), array( array_merge( $tree, array( 'T1' ) ), '---', 9 ), 'every kind: the tree first, then templates and firewalls as before' );

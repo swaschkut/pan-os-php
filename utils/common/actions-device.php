@@ -2279,7 +2279,8 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 {
                     $path = $place['path'] ?? array();
                     $lines .= $context->encloseFunction( count($path) > 1 ? $path[count($path) - 2] : '---' );
-                    $lines .= $context->encloseFunction( count($path) > 0 ? (string)count($path) : '---' );
+                    // shared is no level: 1 to 4 as Panorama counts its device groups ( the filter level counts shared as 1 )
+                    $lines .= $context->encloseFunction( count($path) > 1 ? (string)( count($path) - 1 ) : '---' );
                     $lines .= $context->encloseFunction( count($path) > 0 ? implode( ' > ', $path ) : '---' );
                 }
 
@@ -2297,7 +2298,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'default' => '*NONE*',
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
-                    "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (as the filter level: shared = 1, top device group = 2, …) and path.\n" .
+                    "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, …; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\n" .
                     "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree, by name, the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .

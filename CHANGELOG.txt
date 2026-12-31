@@ -9,6 +9,7 @@ GENERAL:
 
 2.1.63
 UTIL:
+* type=device devicetype=devicegroup actions=exportToExcel / exportToHtml | the column dg_level counts the device groups only: top device group = 1 (before: 2), shared ---, as folder_level of SCM. The filter level is unchanged (shared = 1): dg_level 1 is (level = 2)
 * type=appid-toolbox | REMOVED from pan-os-php and its Docker images (appid-toolbox/, utils/lib/APPIDTOOLBOX.php): it comes from the licensed plug-in appid - package (PANOSPHP_PLUGIN_PACKAGES=<file>.ppp + PANOSPHP_LICENSE) or folder (PANOSPHP_APPID=<folder>), PH::appidToolboxLoad(). Without the plug-in the type says what is missing. Earlier versions keep it. type=rule actions=appid-toolbox-cleanup (removes the tags and marks of the toolbox) stays
   the timezone of the system, set until now by a file of the toolbox at every start, is set by PH::setSystemTimezone() - no change of any output
   test: tests/test_appid_plugin.php
