@@ -217,9 +217,9 @@ $html = (string)file_get_contents( $dir . '/r.html' );
 eq( array( preg_match( '/^\s*br \{\s*mso-data-placement: same-cell/m', $xls ), strpos( $xls, 'td style="white-space: nowrap"' ), strpos( $xls, '<td>' ) !== FALSE, strpos( $html, 'td style="white-space: nowrap"' ) !== FALSE ),
     array( 1, FALSE, TRUE, TRUE ), '.xls: lines stay in their cell, no nowrap; .html as before' );
 
-exec( 'python3 -c "import pandas, bs4, xlsxwriter, lxml" 2>&1', $py, $rc );
+exec( 'python3 -c "import bs4, xlsxwriter, lxml" 2>&1', $py, $rc );
 if( $rc !== 0 )
-    echo "skip type=html-merger: python3 without pandas / bs4 / xlsxwriter / lxml\n";
+    echo "skip type=html-merger: python3 without bs4 / xlsxwriter / lxml\n";
 else
 {
     mkdir( $dir . '/m' );

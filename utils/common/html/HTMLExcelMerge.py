@@ -10,16 +10,10 @@ except ImportError:
     exit()
 
 try:
-    import pandas as pd
-except ImportError:
-    print("python import failure: 'pandas' NOT found")
-    exit()
-
-try:
     from bs4 import BeautifulSoup
     import xlsxwriter
 except:
-    print("python import failure: 'bs4' NOT found")
+    print("python import failure: 'bs4' or 'xlsxwriter' NOT found")
     exit()
 
 try:

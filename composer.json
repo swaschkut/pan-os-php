@@ -20,7 +20,6 @@
       "ext-dom": "*",
       "ext-mbstring": "*",
       "ext-bcmath": "*",
-      "ext-mysqli": "*",
       "ext-iconv": "*",
       "ext-openssl": "*",
       "ext-libxml": "*",

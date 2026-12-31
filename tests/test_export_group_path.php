@@ -121,9 +121,9 @@ foreach( array( 'panorama-10.0-merger.xml', 'nat-security-panorama.xml', 'nat-se
 }
 eq( array( $bad, $groups > 20 ), array( array(), TRUE ), 'as many lines as the column beside it on firewall, Panorama and SCM' );
 
-exec( 'python3 -c "import pandas, bs4, xlsxwriter, lxml" 2>&1', $py, $rc );
+exec( 'python3 -c "import bs4, xlsxwriter, lxml" 2>&1', $py, $rc );
 if( $rc !== 0 )
-    echo "skip type=html-merger: python3 without pandas / bs4 / xlsxwriter / lxml\n";
+    echo "skip type=html-merger: python3 without bs4 / xlsxwriter / lxml\n";
 else
 {
     array_map( 'unlink', glob( $dir . '/m/[!r]*' ) );

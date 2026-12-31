@@ -98,6 +98,12 @@ From another vendor to PAN-OS, from Panorama to Strata Cloud Manager, or from on
 [README migration](READMEmigration.md)
 
 
+What it needs
+============
+
+PHP extensions, Python modules and programs, and which part of pan-os-php uses them: [README dependencies](READMEdependencies.md)
+
+
 Docker build
 ============
 
