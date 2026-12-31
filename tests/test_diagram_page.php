@@ -27,6 +27,10 @@ eq( array( $d[0]['charts'][0]['categories'], strpos( $page, '</script><b>x' ), s
 eq( preg_match( '#<(script|link|img|iframe)[^>]*\s(src|href)=#', $page ), 0, 'no other file, no network' );
 eq( substr_count( $page, '<script>' ), substr_count( $page, '</script>' ), 'every script is closed once' );
 
+// in the config viewer the frame may not download: the viewer stores the picture (js/run-file.js)
+$viewer = (string)file_get_contents( dirname( __DIR__ ) . '/utils/develop/config-viewer/js/run-file.js' );
+eq( array( strpos( $page, "do: 'hello'" ) !== FALSE, strpos( $page, "do: 'save', name: name, data: r.result" ) !== FALSE, strpos( $viewer, "m.do === 'hello'" ) !== FALSE, strpos( $viewer, "m.do !== 'save'" ) !== FALSE ), array( TRUE, TRUE, TRUE, TRUE ), 'JPG in the config viewer: the messages of run-file.js' );
+
 // ---- the run
 $w = sys_get_temp_dir() . '/diagram-page-test-' . getmypid();
 mkdir( $w, 0700 );

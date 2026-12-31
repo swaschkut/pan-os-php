@@ -166,10 +166,29 @@ function jpg() {
     });
 }
 
+// in the config viewer the page is in a frame that may not download: the viewer stores the picture (js/run-file.js)
+let viewerSaves = false;
+if (window.parent !== window) {
+    window.addEventListener('message', e => {
+        if (e.source !== window.parent || !e.data || e.data.panosphp !== 'run-file' || e.data.save !== true) return;
+        viewerSaves = true;
+        document.getElementById('saveall').hidden = true;      // it stores one picture per click
+    });
+    window.parent.postMessage({ panosphp: 'run-file', do: 'hello' }, '*');
+}
+
 async function save() {
+    const picture = await jpg();
+    const name = document.getElementById('name').textContent.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/-{2,}/g, '-') + '.jpg';
+    if (viewerSaves) {
+        const r = new FileReader();
+        r.onload = () => window.parent.postMessage({ panosphp: 'run-file', do: 'save', name: name, data: r.result }, '*');
+        r.readAsDataURL(picture);
+        return;
+    }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(await jpg());
-    a.download = document.getElementById('name').textContent.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/-{2,}/g, '-') + '.jpg';
+    a.href = URL.createObjectURL(picture);
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
