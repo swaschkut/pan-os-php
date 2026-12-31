@@ -122,7 +122,3 @@ under development.
 Moved to [todo/scm-api-coverage.md](todo/scm-api-coverage.md): list jobs (`/config/operations/v1/jobs`), list config
 versions (`/config/operations/v1/config-versions`), `/config/setup/v1/snippet-audit-logs`; Prisma Access public IPs
 are done (see Done).
-
-### UI diagram (former `utils/develop/ui/html/diagram/todo`)
-
-- JavaScript libraries: https://d3js.org/d3.v7.min.js, https://html2canvas.hertzen.com/dist/html2canvas.min.js

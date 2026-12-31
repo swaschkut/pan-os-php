@@ -33,15 +33,14 @@ config viewer. A plug-in needs no other extension than these (migration plug-in:
 
 ## Python
 
-Only two types of pan-os-php start Python:
+Only `type=html-merger` starts Python:
 
 | Script | Started by | Modules (Ubuntu package) |
 |---|---|---|
 | `utils/common/html/HTMLExcelMerge.py` | `type=html-merger` - also as a step of `type=playbook` (visibility, best practice …) and of the config viewer: one Excel file from the HTML exports | `bs4` (`python3-bs4`), its parser `lxml` (`python3-lxml`), `xlsxwriter` (`python3-xlsxwriter`) |
 | `utils/common/html/HTML_introduction.py` | `type=html-merger`: the page with the overview | `bs4` |
-| `utils/common/html/diagram/create_jpg.py` | `type=stats … bp-create-diagram`: the diagram as JPEG | `selenium` and a Chrome - **not in the docker image**, it runs in an image of its own (`pan-os-php_chart-exporter`) |
 
-For development only, by hand: `utils/develop/scm/build-scm-schema.py` (`yaml`), `build-scm-ui-schema.py`, `scm/test/*.py` (nothing
+For development only, by hand: `utils/develop/scm/build-scm-schema.py` (`yaml`; makes `lib/resources/scm/scm-ngfw-config-schema.json`), `build-scm-ui-schema.py`, `scm/test/*.py` (nothing
 besides Python).
 
 **Not used, not in the image any more:** `pandas` (was imported, never called), `numpy`, `requests`, `netaddr`, `plotly`, `pip`.
@@ -117,7 +116,6 @@ A new package goes into this file and into the Dockerfile, with `--no-install-re
 | Module | Files |
 |---|---|
 | `bs4` | `utils/common/html/HTMLExcelMerge.py`, `utils/common/html/HTML_introduction.py` |
-| `selenium` | `utils/common/html/diagram/create_jpg.py` |
 | `xlsxwriter` | `utils/common/html/HTMLExcelMerge.py` |
 | `yaml` | `utils/develop/scm/build-scm-schema.py` |
 

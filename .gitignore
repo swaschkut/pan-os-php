@@ -10,3 +10,4 @@ lib/RELEASE
 
 # sessions of the local MCP server (utils/pan-os-php-mcp.php): copies of configurations, protocol
 *.mcp/
+__pycache__/

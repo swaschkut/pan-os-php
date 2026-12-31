@@ -33,7 +33,7 @@ $byHand = substr( $doc, 0, (int)strpos( $doc, PanosphpDependencies::BEGIN ) );
 $php = array_diff( array_keys( PanosphpDependencies::php( $root ) ), array( 'tokenizer' ) );
 eq( array_values( array_filter( $php, function( $e ) use ( $byHand ) { return strpos( $byHand, '`' . $e . '`' ) === FALSE; } ) ), array(), 'every PHP extension the code uses is explained' );
 $py = array_keys( PanosphpDependencies::python( $root ) );
-eq( $py, array( 'bs4', 'selenium', 'xlsxwriter', 'yaml' ), 'the Python modules the code imports - a new one: into READMEdependencies.md and the Dockerfile' );
+eq( $py, array( 'bs4', 'xlsxwriter', 'yaml' ), 'the Python modules the code imports - a new one: into READMEdependencies.md and the Dockerfile' );
 
 // ---- the images: only what is needed
 $need = array( 'dom', 'curl', 'mbstring', 'bcmath', 'zip', 'ldap', 'gd', 'sqlite3' );

@@ -57,6 +57,10 @@ class STATSUTIL extends RULEUTIL
 
         PH::$args['stats'] = "stats";
 
+        // the diagrams are made from the figures of json-to-folder
+        if( isset(PH::$args['bp-create-diagram']) && !isset(PH::$args['json-to-folder']) )
+            PH::$args['json-to-folder'] = TRUE;
+
         $actions_array = array("display", "display-bpa", "display-available", "display-size", "display-managedfw-serial");
         if( !in_array(PH::$args['actions'], $actions_array) )
         {
@@ -364,37 +368,14 @@ class STATSUTIL extends RULEUTIL
             PH::print_stdout( "JSON files generated successfully in: ".$outputFolder );
         }
 
+        // the diagrams as one HTML page, drawn by the browser
         if( isset(PH::$args['json-to-folder']) && isset(PH::$args['bp-create-diagram']) )
         {
-
-            $filename;
-            PH::enableExceptionSupport();
-            try
-            {
-                $cli = "python3 " . escapeshellarg( dirname(__FILE__)."/../common/html/diagram/create_jpg.py" ) . " " . escapeshellarg( (string)$filename ) . " " . escapeshellarg( (string)$this->projectFolder );
-
-                exec($cli, $output, $retValue);
-
-                foreach( $output as $line )
-                {
-                    $string = '   ##  ';
-                    $string .= $line;
-                    print $string . "\n";
-                }
-            }
-            //catch exception
-            catch(Exception $e)
-            {
-                PH::disableExceptionSupport();
-                PH::print_stdout( " ***** an error occured : " . $e->getMessage() );
-                PH::print_stdout();
-            }
-            catch(Error $e)
-            {
-                PH::disableExceptionSupport();
-                PH::print_stdout( " ***** an error occured : " . $e->getMessage() );
-                PH::print_stdout();
-            }
+            require_once dirname(__FILE__)."/../common/DiagramPage.php";
+            $page = dirname( $filename )."/diagram.html";
+            if( @file_put_contents( $page, DiagramPage::html( $mainArray ) ) === FALSE )
+                derr( "bp-create-diagram: '".$page."' can not be written", null, FALSE );
+            PH::print_stdout( "Diagrams: ".$page." - open it in a browser, it stores them as JPG too" );
         }
 
         if( $this->debugAPI )
@@ -486,7 +467,7 @@ class STATSUTIL extends RULEUTIL
         $this->supportedArguments['exportcsv'] = array('niceName' => 'exportCsv', 'shortHelp' => 'export statistics to CSV file using jq', 'argDesc' => 'filename.csv');
         $this->supportedArguments['stats-json'] = array('niceName' => 'Stats-Json', 'shortHelp' => 'write the statistics of the action (display: object and rule counts per location) to a JSON file ("statistic": list of blocks)', 'argDesc' => 'file.json');
         $this->supportedArguments['json-to-folder'] = array('niceName' => 'Json-To-Folder', 'shortHelp' => 'generate separate JSON files for adoption, visibility, and best-practice statistics for each PanoramaConf and DeviceGroup', 'argDesc' => '/path/to/output/folder');
-        $this->supportedArguments['bp-create-diagram'] = array('niceName' => 'BP-create-diagram', 'shortHelp' => 'generate BP jpg diagram based on the JSON files for adoption, visibility, and best-practice statistics for each PanoramaConf and DeviceGroup', 'argDesc' => '');
+        $this->supportedArguments['bp-create-diagram'] = array('niceName' => 'BP-create-diagram', 'shortHelp' => 'one HTML page diagram.html with the diagrams adoption, visibility and best practice of every location (stores them as JPG too), next to the files of json-to-folder (default folder: json)');
     }
 
 }
