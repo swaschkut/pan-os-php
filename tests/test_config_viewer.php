@@ -1951,7 +1951,11 @@ $fwc = $alice->call( 'POST', $R . '/configs', null, array( 'fw.xml', $fw ) )[1][
 $r = $alice->call( 'GET', $R . '/configs/' . $fwc . '/locations' );
 eq( array( $r[1]['config'] ?? null, array_column( $r[1]['locations'] ?? array(), 'name' ), $r[1]['templates'] ?? null, $r[1]['version'] ?? null ), array( 'firewall', array( 'shared', 'vsys1', 'vsys2' ), array(), 101 ),
     'locations: firewall - shared and every vsys, no templates, PAN-OS version (authentication / captive portal rules in the menu)' );
-$scmc = $alice->call( 'POST', $R . '/configs', null, array( 'scm.xml', file_get_contents( $here . '/input/SCM-import.xml' ) ) )[1]['cid'] ?? '';
+// ( with the folder context-collectors, as the API lists it: below ngfw-shared )
+$scmXml = str_replace( "        <entry name=\"Mobile Users Container\">\n          <parent>Prisma Access</parent>\n        </entry>\n",
+    "        <entry name=\"Mobile Users Container\">\n          <parent>Prisma Access</parent>\n        </entry>\n        <entry name=\"context-collectors\">\n          <parent>ngfw-shared</parent>\n        </entry>\n",
+    file_get_contents( $here . '/input/SCM-import.xml' ) );
+$scmc = $alice->call( 'POST', $R . '/configs', null, array( 'scm.xml', $scmXml ) )[1]['cid'] ?? '';
 $r = $alice->call( 'GET', $R . '/configs/' . $scmc . '/locations' );
 if( ( $r[1]['config'] ?? '' ) !== 'scm' ) print "SCM locations: " . json_encode( $r ) . " cid " . json_encode( $scmc ) . "\n";
 $kinds = array_values( array_unique( array_column( $r[1]['locations'] ?? array(), 'kind' ) ) );
@@ -1980,7 +1984,7 @@ eq( array( array_keys( $byGroup ), $byGroup['all'] ?? null,
 eq( array( $tree['prisma-access'] ?? null, $tree['container'] ?? null ),
     array( array( 'Prisma Access', '>Mobile Users Container<Prisma Access', '>>Mobile Users Explicit Proxy<Mobile Users Container', '>>Mobile Users<Mobile Users Container',
             '>Service Connections<Prisma Access', '>Remote Networks<Prisma Access' ),
-        array( 'ngfw-shared', '>Perimeter-FWs<ngfw-shared', '>>DE-Berlin Office<Perimeter-FWs', '>Datacenter-Firewalls<ngfw-shared', '>>FR Datacenter<Datacenter-Firewalls',
+        array( 'ngfw-shared', '>context-collectors<ngfw-shared', '>Perimeter-FWs<ngfw-shared', '>>DE-Berlin Office<Perimeter-FWs', '>Datacenter-Firewalls<ngfw-shared', '>>FR Datacenter<Datacenter-Firewalls',
             '>>>000007777<FR Datacenter', '>testDG<ngfw-shared', '>>007100000290<testDG', '>007200006721<ngfw-shared' ) ),
     'locations: SCM - the hierarchy inside a group: child folders, clouds and firewalls below their parent (depth, parent)' );
 $rn = $alice->call( 'GET', $R . '/configs/' . $scmc . '/objects?type=address&location=' . rawurlencode( 'Remote Networks' ) );

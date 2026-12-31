@@ -165,7 +165,8 @@ function viewerLocations()
         // of Panorama), then the Prisma Access folders (the folder Prisma Access, the folders below it and the
         // clouds), then the other containers with their firewalls, and the snippets. 'kind' stays what the location
         // is. Inside a group: the hierarchy (viewerLocationTree).
-        $prismaNames = array( 'prisma access', 'mobile users container', 'context-collectors', 'context collectors' );
+        // context-collectors: SCM lists it below ngfw-shared, so it is shown there
+        $prismaNames = array( 'prisma access', 'mobile users container' );
         $inPrisma = array();
         foreach( $pan->getContainers() as $container )
         {
