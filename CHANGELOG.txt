@@ -619,8 +619,27 @@ UTIL:
 * SECURITY | install_script_ubuntu22.sh / install_script_ubuntu24.sh deleted (PHP older than 8.5, git clone without a check of the certificate). utils/develop/install_script_mac*.sh: git clone checks the certificate, the folder is not writable for everybody any more
 * utils/develop/install_script_mac_ventura.sh | macOS without Docker: PHP 8.5 (before 8.2), Apple silicon and Intel, pan-os-php in ~/pan-os-php or a folder of your choice (/tools can not be made on macOS), composer, command and completion for zsh and bash; can run again.
   utils/develop/install_script_macos.sh (PHP 8.0) deleted. test: tests/test_install_script_mac.php
+* SECURITY | update_pan-os-php.sh checks the certificate of GitHub (before: http.sslVerify=false) and stops when its folder can not be opened or the update fails. A proxy with TLS inspection: git config --global http.sslCAInfo <CA file>
+* SECURITY | docker images: only the packages pan-os-php uses, and the security updates of Ubuntu for the base image too. Gone: pandas, requests, netaddr, plotly, pip and about 70 Python packages Ubuntu installed with them (matplotlib, scipy, pillow, tables ...),
+  a C compiler, the Apache web server (php-cli instead of php), the PHP extension yaml. docker/Dockerfile: about 140 instead of 370 packages on top of Ubuntu, about 260 MB instead of 1300 MB. Own scripts in /share that need pandas or plotly do not run in the image any more. Needs a new image
+* READMEdependencies.md | NEW: which PHP extension, Python module and program is needed by which part of pan-os-php; made from the code by utils/develop/dependencies/dependencies.php. test: tests/test_dependencies.php
+* composer.json | without mysqli (never used) - composer install works without it
+* type=html-merger | does not need pandas any more (it was loaded and not used)
+* type=stats bp-create-diagram | writes diagram.html: the diagrams adoption, visibility and best practice of every location in one page, drawn by the browser as in the security profile report and the config viewer; stores them as JPG (one or all). Needs no Python,
+  no Chrome on the computer of the run, no network; json-to-folder is set by itself. Allowed in a playbook of the config viewer. test: tests/test_diagram_page.php
+* removed: create_jpg.py, Dockerfile_selenium, temp_diagram.html, html2canvas, sample data and pictures in utils/common/html/diagram, the alias pa_docker-create-jpg
+* SECURITY | docker images, type=html-merger: without BeautifulSoup (python3-bs4) and the packages it needs (soupsieve, typing-extensions) - lxml reads the tables of the reports alone, the Excel file is the same. An image needs python3-lxml and python3-xlsxwriter only.
+  READMEdependencies.md: how many packages each entry of the image brings. Needs a new image
+* docker images | vim-tiny instead of vim (about 48 MB less): the command vim stays, without syntax colours and help. Needs a new image
+* install.sh deleted (Arch Linux with PHP 8.3 - pan-os-php needs PHP 8.5): use the docker image, on macOS utils/develop/install_script_mac_ventura.sh
+* SECURITY | docker/Dockerfile: without poppler-utils (pdftotext) and the 24 packages it needs (GnuPG, NSS, Cairo ...) - type=panw-data source=licences reads the PDF of the price list with PHP (lib/misc-classes/PdfText.php), no program and no Python module needed.
+  Reading a list of 400 pages takes about 10 seconds. test: tests/test_pdf_text.php. Needs a new image
 
 BUGFIX:
+* type=panw-data source=licences | group and product were one text when the group fills its column ("HW Accessory Accessories"): 63 part numbers of the default list
+* type=stats bp-create-diagram | did not work: called a script that needs selenium (not in the docker image) and that did not use the figures of the run
+* type=maxmind-update, GeoIP update of the config viewer | the docker image has no program unzip, the download was not unpacked - PHP does it now
+* docker/Dockerfile-php / -php85 ... | without yaml (no extension of the PHP image: the build stopped); Dockerfile-php: the headers for ldap
 * docker/Dockerfile_UID_GUI | could not be built (commands for the user inside of apt install, paths of two folders). Now: an image with the user id / group id of the host (--build-arg UID, GID), the code belongs to root, no sudo - how to use it is at the top of the file
 * type=zone actions=exportToExcel / exportToHtml with ResolveIP or NestedMembers | PHP error "Call to undefined method Zone::getIP4Mapping()" - ResolveIP lists the IP addresses of the interfaces of the zone; NestedMembers is gone (a zone has none). test: tests/test_zone_export.php
 * SECURITY | type=gcp: validation-command runs in the container only (a ; | $() in it ran on this computer), the MySQL password is one argument and masked in the output, names of pods and arguments are checked. test: tests/test_gcp_command_lines.php

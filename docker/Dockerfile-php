@@ -15,10 +15,10 @@ RUN apt update -y --fix-missing
 RUN apt install -y tzdata git
 
 # libraries for PHP
-RUN apt install -y libcurl3-openssl-dev libxml2-dev libonig-dev libyaml-dev
+RUN apt install -y libcurl3-openssl-dev libxml2-dev libonig-dev libldap-dev
 # PHP Extensions
 RUN apt install -y libzip-dev
-RUN docker-php-ext-install -j$(nproc) curl mbstring bcmath yaml ldap zip
+RUN docker-php-ext-install -j$(nproc) curl mbstring bcmath ldap zip
 
 
 RUN mkdir /tools; mkdir /tools/pan-os-php; mkdir /tools/pan-os-php/log;

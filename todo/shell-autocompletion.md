@@ -2,7 +2,7 @@
 
 **Status:** review done (2026-11-18), nothing implemented. zsh was reviewed by reading the code only (not tested live)
 **Code reference:** `alpha` `93a0187`, `utils/bash_autocompletion/pan-os-php.sh` (one file for bash ≥ 5 and zsh),
-`utils/bash_autocompletion/enable_bash.txt`, `enable_zsh.txt`, `utils/alias.sh`, `install.sh`,
+`utils/bash_autocompletion/enable_bash.txt`, `enable_zsh.txt`, `utils/alias.sh`,
 data: `utils/lib/util_action_filter.json` (written by `type=util_get-action-filter`,
 `utils/lib/UTIL_GET_ACTION_FILTER.php`)
 **Related:** [util-class-refactoring.md](util-class-refactoring.md)
@@ -51,8 +51,7 @@ needed for `_get_comp_words_by_ref`.
   (bash and zsh part), by hand
 * `enable_zsh.txt` contains a personal absolute path – not usable as instructions; `enable_bash.txt` only sources
   `/etc/bash_completion`
-* `pan-os-php` is an alias (`utils/alias.sh`): zsh needs `setopt complete_aliases` – must be part of the instructions /
-  `install.sh`
+* `pan-os-php` is an alias (`utils/alias.sh`): zsh needs `setopt complete_aliases` – must be part of the instructions
 * `pa_migration-parser.sh`, `pa_docker-migration-parser.sh`: completion for aliases that are commented out in
   `alias.sh` – remove or keep?
 * completion for the docker aliases (`pa_docker-panosphp…`) – not registered
@@ -67,7 +66,7 @@ needed for `_get_comp_words_by_ref`.
 3. [ ] `actions=`: several actions (`/`) and action arguments (`:`); bash needs `:` handling (`COMP_WORDBREAKS`)
 4. [ ] `filter=`: operators
 5. [ ] same behaviour in both shells (hide used arguments, same lists, `location=`)
-6. [ ] `install.sh` / README: bash (Linux, macOS with brew bash) and zsh, alias handling, without personal paths
+6. [ ] README: bash (Linux, macOS with brew bash) and zsh, alias handling, without personal paths
 7. [ ] test: `bash -n` / `zsh -n` on both files; scripted completion test (set `COMP_WORDS` / `COMP_CWORD`, call the
    function, compare `COMPREPLY`); check that every type / argument of the code is in the JSON
    (`tests/test_actions.php` already reads the JSON)

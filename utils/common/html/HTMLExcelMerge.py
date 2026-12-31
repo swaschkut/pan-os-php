@@ -10,16 +10,10 @@ except ImportError:
     exit()
 
 try:
-    import pandas as pd
-except ImportError:
-    print("python import failure: 'pandas' NOT found")
-    exit()
-
-try:
-    from bs4 import BeautifulSoup
+    from lxml import etree, html
     import xlsxwriter
 except:
-    print("python import failure: 'bs4' NOT found")
+    print("python import failure: 'lxml' or 'xlsxwriter' NOT found")
     exit()
 
 try:
@@ -77,22 +71,24 @@ for file_str in sorted_directory_listing_with_os_scandir(cwd):
         # each line of a cell stays a line of the Excel cell (replaced before parsing: far fewer elements)
         # The mark is no white space: an empty first / last line stays, so the lines of two columns stay side by side
         html_file = re.sub(r'<br\b[^>]*>(\r?\n)?', LINE_MARK, html_file, flags=re.IGNORECASE)
-        ##bs4 for html parsing
-        soup = BeautifulSoup(html_file, features='lxml')
+        # huge_tree: without it a cell over 10 MB ends the table
+        page = html.document_fromstring(html_file.encode('utf-8'), parser=html.HTMLParser(encoding='utf-8', huge_tree=True))
+        # code of a page is no text of a cell
+        etree.strip_elements(page, 'script', 'style', with_tail=False)
         ## Extract Tables
-        table = soup.find('table')
+        table = next(page.iter('table'), None)
         table_found = "Not Found"
-        if table and len(table):
+        if table is not None and len(table):
             table_found = "Found"
         print(f"Table status: {table_found}")
 
         header = []
         rows = []
-        for i, row in enumerate(table.find_all('tr')):
+        for i, row in enumerate(table.iter('tr')):
             if i == 0:
-                header = [el.text.strip().replace(LINE_MARK, '\n') for el in row.find_all('th')]
+                header = [el.text_content().strip().replace(LINE_MARK, '\n') for el in row.iter('th')]
             else:
-                rows.append([el.text.strip().replace(LINE_MARK, '\n') for el in row.find_all('td')])
+                rows.append([el.text_content().strip().replace(LINE_MARK, '\n') for el in row.iter('td')])
         cache = {}
         cache["header"] = header
         cache["rows"] = rows

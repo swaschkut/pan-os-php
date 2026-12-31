@@ -10,13 +10,6 @@ FROM docker:29.10.2-cli AS dockercli
 
 FROM ${IMAGE}
 
-#apt-cache search python3-mpmath
-#apt-get install python3-mpmath
-#python3-mpmath is already the newest version (1.2.1-3).
-#Python 3.12.3
-#unaffected version mpmath 1.3.0-1
-#https://launchpad.net/ubuntu/+source/mpmath
-
 ARG php_var="8.5"
 ARG user_var="ubuntu"
 ARG DEBIAN_FRONTEND=noninteractive
@@ -24,38 +17,35 @@ ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-c"]
 
 
-RUN apt-get update --fix-missing \
-  && apt-get install -y --fix-missing \
+# only what pan-os-php uses, without the packages Ubuntu recommends besides them (a compiler, a web server, matplotlib, scipy
+# ... came with them). Python is for type=html-merger only: lxml, xlsxwriter
+RUN export DEBIAN_FRONTEND=noninteractive \
+  && apt-get update \
+  && apt-get upgrade -y \
+  && apt-get install -y --no-install-recommends \
+    ca-certificates \
     tzdata \
     git \
     bash-completion \
-    vim \
+    vim-tiny \
     inetutils-ping \
     inetutils-traceroute \
-    php$php_var \
+    php$php_var-cli \
     php$php_var-curl \
     php$php_var-zip \
     php$php_var-dom \
     php$php_var-mbstring \
     php$php_var-bcmath \
-    php$php_var-yaml \
     php$php_var-ldap \
     php$php_var-sqlite3 \
     php$php_var-gd \
-    poppler-utils \
     python3 \
-    python3-pandas \
-    python3-bs4 \
+    python3-lxml \
     python3-xlsxwriter \
-    python3-netaddr \
-    python3-requests \
-    python3-plotly \
-    python3-pip \
     jq \
+  && ln -s vim.tiny /usr/bin/vim \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
-
-#RUN pip3 install kaleido
 
 WORKDIR /tools/pan-os-php
 

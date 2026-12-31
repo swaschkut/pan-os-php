@@ -8,7 +8,7 @@ the update part), docs `utils/develop/config-viewer/docs/13-panw-data.md` (Licen
 
 Decisions:
 
-* the price list is downloaded with the update (a PDF of a reseller, read with pdftotext); no price list, no price and
+* the price list is downloaded with the update (a PDF of a reseller, read with `lib/misc-classes/PdfText.php`); no price list, no price and
   nothing derived from one is in the repository - only the parser and our own catalogue of what a subscription covers
 * every row, the page, the explorer block and the composition name the list the data comes from and when it was
   downloaded

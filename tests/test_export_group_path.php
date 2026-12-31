@@ -121,14 +121,14 @@ foreach( array( 'panorama-10.0-merger.xml', 'nat-security-panorama.xml', 'nat-se
 }
 eq( array( $bad, $groups > 20 ), array( array(), TRUE ), 'as many lines as the column beside it on firewall, Panorama and SCM' );
 
-exec( 'python3 -c "import pandas, bs4, xlsxwriter, lxml" 2>&1', $py, $rc );
+exec( 'python3 -c "import xlsxwriter, lxml" 2>&1', $py, $rc );
 if( $rc !== 0 )
-    echo "skip type=html-merger: python3 without pandas / bs4 / xlsxwriter / lxml\n";
+    echo "skip type=html-merger: python3 without xlsxwriter / lxml\n";
 else
 {
     array_map( 'unlink', glob( $dir . '/m/[!r]*' ) );
     unlink( $dir . '/m/r0.html' );
-    file_put_contents( $dir . '/m/z.html', "<html><body><table><tr><th>a</th></tr><tr><td>one<br />\ntwo</td></tr></table></body></html>" );
+    file_put_contents( $dir . '/m/z.html', "<html><body><table><tr><th>a</th></tr><tr><td>one<br />\ntwo</td></tr><tr><td>k<script>var x;</script>&auml;<b>m</b></td></tr></table></body></html>" );
     $run( 'type=html-merger', 'exportCSV=w.xlsx', 'projectfolder=' . $dir . '/m' );
     $zip = new ZipArchive();
     $strings = array();
@@ -139,7 +139,7 @@ else
         foreach( $d->getElementsByTagName( 'si' ) as $si )
             $strings[] = $si->textContent;
     }
-    eq( array( in_array( str_replace( '|', "\n", $r['src_resolved_nested_group'] ?? '' ), $strings, TRUE ), in_array( "one\ntwo", $strings, TRUE ) ), array( TRUE, TRUE ), 'html-merger: an empty first / last line of a cell stays; <br /> with a line feed is one line break' );
+    eq( array( in_array( str_replace( '|', "\n", $r['src_resolved_nested_group'] ?? '' ), $strings, TRUE ), in_array( "one\ntwo", $strings, TRUE ), in_array( 'käm', $strings, TRUE ) ), array( TRUE, TRUE, TRUE ), 'html-merger: an empty first / last line of a cell stays; <br /> with a line feed is one line break; code of a page is no text' );
 }
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed ? 1 : 0 );

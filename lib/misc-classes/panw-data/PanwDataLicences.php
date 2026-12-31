@@ -25,7 +25,7 @@
  * lib/resources/panw-licences/licences.json; a bundle: the licences its description names).
  *
  * The price list is a PDF (a table: group, product, model, part name, description, prices); it is downloaded with the
- * update and read with pdftotext (poppler-utils) - nothing of a price list is shipped with pan-os-php. Where the data
+ * update and read with PdfText (PHP) - nothing of a price list is shipped with pan-os-php. Where the data
  * comes from and when it was downloaded is kept per list (meta: sources) and shown with the data.
  *
  * Two views: the overview (one row per licence: what it covers, replaces, the bundles it is part of, its models and the
@@ -172,30 +172,12 @@ class PanwDataLicences extends PanwDataSource
         return array_values( array_unique( $hosts ) );
     }
 
-    /** the text of a PDF, in the layout of its pages (pdftotext of poppler-utils) */
+    /** the text of a PDF, columns apart by blanks */
     public static function pdfText( string $pdf ): string
     {
-        $tmp = tempnam( sys_get_temp_dir(), 'panw-pl-' );
-        if( $tmp === FALSE || file_put_contents( $tmp, $pdf ) === FALSE )
-            throw new RuntimeException( 'price list: can not write a temporary file' );
-        try
-        {
-            $p = @proc_open( array( 'pdftotext', '-layout', '-enc', 'UTF-8', $tmp, '-' ), array( 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes );
-            if( !is_resource( $p ) )
-                throw new RuntimeException( 'price list: pdftotext is not installed (package poppler-utils) - the PDF can not be read' );
-            $text = (string)stream_get_contents( $pipes[1] );
-            $err = trim( (string)stream_get_contents( $pipes[2] ) );
-            fclose( $pipes[1] );
-            fclose( $pipes[2] );
-            $code = proc_close( $p );
-            if( $code !== 0 || $text === '' )
-                throw new RuntimeException( 'price list: pdftotext ' . ( $code === 127 ? 'is not installed (package poppler-utils)' : 'failed (' . $code . ')' . ( $err !== '' ? ': ' . mb_substr( $err, 0, 200 ) : '' ) ) );
-            return $text;
-        }
-        finally
-        {
-            @unlink( $tmp );
-        }
+        require_once dirname( __DIR__ ) . '/PdfText.php';
+        try { return PdfText::text( $pdf ); }
+        catch( RuntimeException $e ) { throw new RuntimeException( 'price list: the PDF can not be read - ' . $e->getMessage() ); }
     }
 
     /**

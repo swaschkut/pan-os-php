@@ -133,9 +133,9 @@ eq( array( $rc, $whole, strpos( $json, 'cut at the Excel limit of' ) !== FALSE &
     '.xls name with shadow-json: the JSON table keeps the whole cell' );
 
 // type=html-merger: without the option as before, with it the look and the widths; the cells are the same
-exec( 'python3 -c "import pandas, bs4, xlsxwriter, lxml" 2>&1', $o, $py );
+exec( 'python3 -c "import xlsxwriter, lxml" 2>&1', $o, $py );
 if( $py !== 0 )
-    echo "skip type=html-merger pretty: python3 without pandas / bs4 / xlsxwriter / lxml\n";
+    echo "skip type=html-merger pretty: python3 without xlsxwriter / lxml\n";
 else
 {
     mkdir( $dir . '/p', 0700 );

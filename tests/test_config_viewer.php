@@ -906,7 +906,14 @@ eq( array( $av['fields']['kind'] ?? null, $av['fields']['type'] ?? null, array_k
 // an object after the first 20 of its location (before: only the first 20 objects of a location had their XML - an
 // address group after 30 addresses had none); the first commit of a version is its start (subject "version …")
 $r = $alice->call( 'POST', $SP . '/configs', null, array( 'many.xml', file_get_contents( $here . '/input/many-objects-panorama.xml' ) ) );
-$gl = $alice->call( 'GET', $SP . '/configs/' . $r[1]['cid'] . '/object?type=address&location=DG1&name=G-late' )[1];
+// (the start of the version is written into the history by the worker, a moment after the upload)
+for( $i = 0; $i < 50; $i++ )
+{
+    $gl = $alice->call( 'GET', $SP . '/configs/' . $r[1]['cid'] . '/object?type=address&location=DG1&name=G-late' )[1];
+    if( count( $gl['history']['commits'] ?? array() ) > 0 )
+        break;
+    usleep( 200000 );
+}
 eq( array( strpos( (string)( $gl['xml'] ?? '' ), '<entry name="G-late">' ) === 0, count( $gl['history']['commits'] ?? array() ), isset( $gl['history']['commits'][0]['change']['version'] ) ),
     array( TRUE, 1, TRUE ), 'object window: the XML of an object after the first 20 of its location; the only commit is the start of the version' );
 // EDL: list type, recurring and URL in the list (before: only in the text output of pan-os-php)

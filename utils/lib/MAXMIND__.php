@@ -91,9 +91,11 @@ class MAXMIND__
 
 
 //zip always contains a folder
-#$data = system('unzip -d '.$folder.' '.$file_name);
-        // the folder comes from the installation or PANOSPHP_GEOIP_DIR: quoted (blank or shell character in the path)
-        $data = system('unzip -o -d '.escapeshellarg( $filepath ).' '.escapeshellarg( $file_name ));
+        // with PHP itself: the program unzip is not in the docker image
+        $zip = new ZipArchive();
+        if( $zip->open( $file_name ) !== TRUE || !$zip->extractTo( $filepath ) )
+            derr( "'" . $file_name . "' can not be unpacked - a wrong licence key gives a file that is no zip", null, FALSE );
+        $zip->close();
 
 
 //delete downloaded file
