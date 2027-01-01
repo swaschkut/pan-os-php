@@ -100,6 +100,12 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
             } ) ) ),
         array( 'name' => 'pickbad', 'kind' => 'form', 'title' => 'Options not valid', 'fields' => array(
             array( 'name' => 'broken', 'type' => 'select', 'label' => 'Broken', 'options' => function( ViewerPluginPage $page ) { return array( 'Not Valid' => 'x' ); } ) ) ),
+        array( 'name' => 'over', 'kind' => 'matrix', 'title' => 'Overview', 'cells' => function( ViewerPluginPage $page ) {
+            return array( 'columns' => array( array( 'key' => 'a' ), array( 'key' => 'res' ) ),
+                'rows' => array( array( 'key' => 'r1', 'details' => array( array( 'title' => 'a', 'state' => 'bad', 'text' => "x\ny", 'lines' => array_merge( range( 1, 101 ), array( array( 'no' ) ) ) ), 'no' ) ) ),
+                'cells' => array( 'r1' => array( 'a' => array( 'state' => 'ok', 'text' => 'done', 'short' => '' ), 'res' => array( 'state' => 'warn', 'text' => 'differs' ) ) ),
+                'overview' => array( 'result' => 'res', 'rows' => 'file', 'labels' => array( 'warn' => 'differs', 'other' => 'x' ) ) );
+        } ),
         array( 'name' => 'grid', 'kind' => 'matrix', 'title' => 'Runs', 'cells' => function( ViewerPluginPage $page ) {
             $s = $page->values( 'settings' );
             $out = array( 'columns' => array(), 'rows' => array(), 'cells' => array() );
@@ -2738,6 +2744,12 @@ $pgm = $alice->call( 'GET', $MX );
 $blk = array_column( $pgm[1]['blocks'] ?? array(), null, 'name' );
 $opt = array_column( $blk['settings']['fields'] ?? array(), 'options', 'name' );
 $grid = $blk['grid'] ?? array();
+$ov = $blk['over'] ?? array();
+$od = $ov['rows'][0]['details'] ?? array();
+eq( array( $ov['overview'] ?? null, count( $od ), $od[0]['state'] ?? null, $od[0]['text'] ?? null, count( $od[0]['lines'] ?? array() ), $od[0]['more'] ?? null, $ov['rows'][0]['cells'][0]['short'] ?? null, $ov['rows'][0]['cells'][1]['short'] ?? 'none',
+        array_key_exists( 'overview', $grid ) ? $grid['overview'] : 'missing', $blk['settings']['folded'] ?? null ),
+    array( array( 'result' => 'res', 'rows' => 'file', 'labels' => array( 'ok' => 'ok', 'warn' => 'differs', 'fail' => 'failed', 'running' => 'running', 'none' => 'open' ) ), 1, 'none', 'x y', 100, 1, '', 'none', null, FALSE ),
+    'plug-in matrix as an overview: the column of the result, the words of the states, the details of a row (plain text, at most 100 lines), a short word per cell; without "overview": as before' );
 $rowOf = array_column( $grid['rows'] ?? array(), null, 'key' );
 $c0 = $rowOf[basename( $PBC )]['cells'] ?? array();
 $c1 = $rowOf[$more]['cells'] ?? array();

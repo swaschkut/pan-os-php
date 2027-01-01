@@ -53,11 +53,14 @@ function pluginFormBlock(base, key, b, canWrite, reload) {
         }
         message(b.title + ': saved'); reload();
     });
-    return el('div', { class: 'pblock' }, el('h3', { text: b.title }), b.text ? el('p', { class: 'muted', text: b.text }) : null,
+    const title = el('h3', { text: b.title });
+    const parts = [b.text ? el('p', { class: 'muted', text: b.text }) : null,
         b.error ? el('div', { class: 'fielderror', text: b.error }) : null,
         el('div', { class: 'pfields' }, rows), formErr,
         el('div', { class: 'row' }, canWrite ? el('button', { class: 'primary', type: 'button', text: 'Save', onclick: save }) : null,
-            el('span', { class: 'muted', text: stored ? 'saved by ' + (b.saved_by || '?') + ', ' + fmtTime(b.saved_at) : 'not saved yet - the values shown are the defaults of the plug-in' })));
+            el('span', { class: 'muted', text: stored ? 'saved by ' + (b.saved_by || '?') + ', ' + fmtTime(b.saved_at) : 'not saved yet - the values shown are the defaults of the plug-in' }))];
+    // settings that are set once: folded as soon as they are saved
+    return b.folded && stored && !b.error ? el('details', { class: 'pblock pfold' }, el('summary', {}, title), ...parts) : el('div', { class: 'pblock' }, title, ...parts);
 }
 
 // an input for a value of a field (form) or a cell (table); list: one entry per line (form) / separated by , (table)
@@ -422,12 +425,16 @@ function pluginMatrixBlock(base, key, b, reload) {
         } }));
     const note = pluginMatrixNotes[id];
     delete pluginMatrixNotes[id];
-    const node = el('div', { class: 'pblock' }, el('h3', { text: b.title }), b.text ? el('p', { class: 'muted', text: b.text }) : null,
+    const view = b.overview && b.rows.length ? pluginMatrixOverview(id, b, { start, links, text, sub, cell }) : null;
+    const node = el('div', { class: 'pblock' }, el('h3', { text: b.title }),
+        b.text ? (view ? el('details', { class: 'phelp' }, el('summary', { text: 'How to read this' }), el('p', { class: 'muted', text: b.text })) : el('p', { class: 'muted', text: b.text })) : null,
         b.error ? el('div', { class: 'fielderror', text: b.error }) : null,
         b.note ? el('p', { class: 'notice', text: b.note }) : null,
         note ? el('p', { class: note.ok ? 'notice' : 'fielderror', text: note.text }) : null,
-        actions.length ? el('div', { class: 'row' }, actions) : null,
-        b.rows.length === 0 ? (b.error ? null : el('p', { class: 'muted', text: 'nothing to show yet' })) :
+        view ? view.head : null,
+        // the overview: only what there is to start now
+        actions.filter(x => !view || !x.disabled).length ? el('div', { class: 'row' }, actions.filter(x => !view || !x.disabled)) : null,
+        view ? view.table : b.rows.length === 0 ? (b.error ? null : el('p', { class: 'muted', text: 'nothing to show yet' })) :
         el('div', { class: 'tablewrap' }, el('table', { class: 'plain matrix' },
             el('thead', {}, el('tr', {}, el('th', { text: '' }), b.columns.map(c => el('th', { text: c.label, title: c.title || null })))),
             el('tbody', {}, b.rows.map(r => el('tr', {}, el('td', { class: 'wrap' }, el('b', { text: r.label }), sub(r) ? el('div', { class: 'muted', text: sub(r) }) : null),
@@ -436,6 +443,55 @@ function pluginMatrixBlock(base, key, b, reload) {
     if (b.rows.some(r => r.cells.some(c => c.state === 'running')))
         setTimeout(() => { if (node.isConnected) reload(); }, 10000);
     return node;
+}
+
+// A matrix as an overview (cells() gives "overview"): how many rows are ok / changed / failed / open - a click shows only
+// these -, one line per row with the result first and a short word per cell, and everything else of a row (times, files,
+// buttons, what changed) when it is opened. What is opened and filtered stays when the page is drawn again.
+const PLUGIN_MATRIX_SIGN = { ok: '✓', warn: '≠', fail: '✗', running: '…', old: '↻', none: '–' };
+const pluginMatrixViews = {};
+function pluginMatrixOverview(id, b, o) {
+    const view = pluginMatrixViews[id] = pluginMatrixViews[id] || { open: new Set(), only: null };
+    const labels = b.overview.labels, ri = b.columns.findIndex(c => c.key === b.overview.result);
+    const order = ['fail', 'warn', 'running', 'none', 'ok'];
+    const kind = r => r.cells.some(c => c.state === 'fail') ? 'fail' : r.cells.some(c => c.state === 'running') ? 'running' : ['ok', 'warn'].includes(r.cells[ri].state) ? r.cells[ri].state : 'none';
+    const count = Object.fromEntries(order.map(k => [k, b.rows.filter(r => kind(r) === k).length]));
+    if (view.only && !count[view.only]) view.only = null;
+    const chip = (state, text, title) => el('span', { class: 'mxchip mx-' + state, title: title || null }, el('span', { class: 'mxsign', 'aria-hidden': 'true', text: PLUGIN_MATRIX_SIGN[state] || '–' }), text ? ' ' + text : null);
+    const startButton = (r, col, c) => c.action ? el('button', { type: 'button', class: 'small', text: c.action, title: 'start the run of this cell',
+        onclick: async ev => { ev.stopPropagation(); if (c.confirm && !(await ask(c.confirm))) return; o.start({ row: r.key, column: col.key }, r.label + ' / ' + col.label); } }) : null;
+    const tip = c => [c.text, c.title, c.at ? fmtTime(c.at) : ''].filter(x => x).join(' - ');
+    const others = b.columns.map((c, i) => [c, i]).filter(([, i]) => i !== ri);
+    const tiles = el('div', { class: 'mxtiles', role: 'group', 'aria-label': 'show only' });
+    const body = el('tbody', {});
+    // everything of a row: each cell in full, then what changed
+    const detail = r => el('tr', { class: 'mxdetail' }, el('td', { colspan: others.length + 2 }, el('div', { class: 'mxbox' },
+        el('div', { class: 'mxfull' }, others.map(([col, i]) => { const c = r.cells[i]; return el('div', { class: 'mxitem' }, el('b', { text: col.label }),
+            el('div', {}, c.state === 'none' && !c.text ? el('span', { class: 'muted', text: c.title || 'nothing yet' }) : chip(c.state, c.text || c.state, c.title), c.at ? el('span', { class: 'muted', text: ' ' + pluginMatrixTime(c.at) }) : null, ' ', startButton(r, col, c)), o.links(c)); })),
+        r.details.map(d => el('div', { class: 'mxchange' }, el('div', {}, chip(d.state, d.title), d.text ? el('span', { class: 'muted', text: ' ' + d.text }) : null),
+            d.lines.length ? el('ul', {}, d.lines.slice(0, 12).map(l => el('li', { text: l }))) : null,
+            d.lines.length > 12 ? el('details', {}, el('summary', { text: (d.lines.length - 12 + d.more) + ' more' }), el('ul', {}, d.lines.slice(12).map(l => el('li', { text: l })), d.more ? el('li', { class: 'muted', text: '… ' + d.more + ' more - see the diff view' }) : null)) : null)),
+        r.details.length || kind(r) !== 'ok' ? null : el('p', { class: 'muted', text: 'No difference.' }))));
+    const draw = () => {
+        tiles.replaceChildren(...[[null, b.rows.length, 'all'], ...order.filter(k => count[k]).map(k => [k, count[k], labels[k]])].map(([k, n, word]) =>
+            el('button', { type: 'button', class: 'mxtile' + (k ? ' mx-' + k : ''), 'aria-pressed': view.only === k ? 'true' : 'false', onclick: () => { view.only = k; draw(); } },
+                el('b', { text: String(n) }), ' ' + word)));
+        const rows = b.rows.filter(r => !view.only || kind(r) === view.only);
+        body.replaceChildren(...rows.flatMap(r => {
+            const open = view.open.has(r.key), k = kind(r), res = r.cells[ri];
+            const flip = () => { if (open) view.open.delete(r.key); else view.open.add(r.key); draw(); const x = body.querySelector('[data-row="' + CSS.escape(r.key) + '"] .mxopen'); if (x) x.focus({ preventScroll: true }); };
+            const tr = el('tr', { class: 'mxrow' + (open ? ' pshown' : ''), 'data-row': r.key, onclick: ev => { if (!ev.target.closest('a, button') && String(getSelection()) === '') flip(); } },
+                el('td', {}, chip(k, labels[k], tip(res))),
+                el('td', { class: 'mxname' }, el('button', { type: 'button', class: 'mxopen', 'aria-expanded': open ? 'true' : 'false', title: [r.label, o.sub(r)].filter(x => x).join(' - '), onclick: flip }, el('span', { 'aria-hidden': 'true', text: open ? '▾ ' : '▸ ' }), r.label)),
+                others.map(([col, i]) => { const c = r.cells[i]; return el('td', {}, c.state === 'none' && c.action ? null : chip(c.state, c.short === null ? (c.state === 'ok' ? '' : c.text) : c.short, tip(c)), c.action ? [' ', startButton(r, col, c)] : null); }));
+            return open ? [tr, detail(r)] : [tr];
+        }));
+    };
+    draw();
+    const all = el('button', { type: 'button', class: 'small', text: 'open / close all', onclick: () => { const any = view.open.size > 0; view.open.clear(); if (!any) b.rows.forEach(r => view.open.add(r.key)); draw(); } });
+    return { head: el('div', { class: 'row mxhead' }, tiles, all),
+        table: el('div', { class: 'tablewrap mxwrap' }, el('table', { class: 'plain mxtable' }, el('thead', {}, el('tr', {}, el('th', { text: b.columns[ri].label, title: b.columns[ri].title || null }), el('th', { class: 'mxname', text: b.overview.rows }),
+            others.map(([c, i]) => { const n = b.rows.filter(r => r.cells[i].state === 'ok').length; return el('th', { title: c.title || null }, c.label, el('div', { class: 'mxsum', text: n + ' of ' + b.rows.length + ' ok' })); }))), body)) };
 }
 
 // ---------------------------------------------------------------- reports of plug-ins (block kind report) and global pages

@@ -464,6 +464,8 @@ trait ViewerAppPluginPages
         return $out;
     }
 
+    /** lines of one detail of a matrix row the page gets */
+    const MATRIX_DETAIL_LINES = 100;
     /** states of a cell of a matrix block */
     const MATRIX_STATES = array( 'none', 'ok', 'warn', 'fail', 'running', 'old' );
 
@@ -473,7 +475,7 @@ trait ViewerAppPluginPages
      */
     private function matrixBlockPublic( array $p, array $b, ViewerPluginPage $view ): array
     {
-        $out = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => $b['title'], 'text' => $b['text'], 'note' => null, 'columns' => array(), 'rows' => array(), 'actions' => array(), 'error' => null );
+        $out = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => $b['title'], 'text' => $b['text'], 'note' => null, 'columns' => array(), 'rows' => array(), 'actions' => array(), 'overview' => null, 'error' => null );
         try
         {
             $m = ( $b['cells'] )( $view );
@@ -498,15 +500,31 @@ trait ViewerAppPluginPages
             if( count( $out['columns'] ) > 30 )
                 throw new Exception( 'at most 30 columns' );
             $cols = array_column( $out['columns'], 'key' );
+            // overview: the column with the result of a row - the matrix is drawn as an overview (counts, one line per row,
+            // everything else of a row when it is opened); the word of a state
+            if( is_array( $m['overview'] ?? null ) && in_array( $m['overview']['result'] ?? null, $cols, TRUE ) )
+            {
+                $out['overview'] = array( 'result' => $m['overview']['result'], 'rows' => $txt( $m['overview']['rows'] ?? '', 40 ), 'labels' => array() );
+                foreach( array( 'ok' => 'ok', 'warn' => 'changed', 'fail' => 'failed', 'running' => 'running', 'none' => 'open' ) as $st => $word )
+                    $out['overview']['labels'][$st] = $txt( $m['overview']['labels'][$st] ?? $word, 30 );
+            }
             foreach( (array)( $m['rows'] ?? array() ) as $r )
             {
-                $row = array( 'key' => $key( $r['key'] ?? null ), 'label' => $txt( $r['label'] ?? $r['key'], 200 ), 'sub' => $txt( $r['sub'] ?? '', 300 ), 'at' => $at( $r['at'] ?? null ), 'cells' => array() );
+                $row = array( 'key' => $key( $r['key'] ?? null ), 'label' => $txt( $r['label'] ?? $r['key'], 200 ), 'sub' => $txt( $r['sub'] ?? '', 300 ), 'at' => $at( $r['at'] ?? null ), 'cells' => array(), 'details' => array() );
+                // what an opened row says: title, state, text, lines
+                foreach( $out['overview'] === null ? array() : array_slice( (array)( $r['details'] ?? array() ), 0, 40 ) as $d )
+                    if( is_array( $d ) )
+                    {
+                        $lines = array_values( array_filter( (array)( $d['lines'] ?? array() ), 'is_scalar' ) );
+                        $row['details'][] = array( 'title' => $txt( $d['title'] ?? '', 200 ), 'text' => $txt( $d['text'] ?? '', 1000 ), 'state' => in_array( $d['state'] ?? 'none', self::MATRIX_STATES, TRUE ) ? $d['state'] ?? 'none' : 'none',
+                            'lines' => array_map( function( $l ) use ( $txt ) { return $txt( $l, 500 ); }, array_slice( $lines, 0, self::MATRIX_DETAIL_LINES ) ), 'more' => max( 0, count( $lines ) - self::MATRIX_DETAIL_LINES ) );
+                    }
                 foreach( $cols as $ck )
                 {
                     $c = $m['cells'][$row['key']][$ck] ?? null;
                     if( !is_array( $c ) )
                     {
-                        $row['cells'][] = array( 'confirm' => null, 'state' => 'none', 'text' => '', 'title' => '', 'at' => null, 'run' => null, 'files' => array(), 'compare' => null, 'action' => null, 'diff' => FALSE );
+                        $row['cells'][] = array( 'confirm' => null, 'state' => 'none', 'text' => '', 'short' => null, 'title' => '', 'at' => null, 'run' => null, 'files' => array(), 'compare' => null, 'action' => null, 'diff' => FALSE );
                         continue;
                     }
                     $state = in_array( $c['state'] ?? 'none', self::MATRIX_STATES, TRUE ) ? $c['state'] ?? 'none' : 'none';
@@ -523,7 +541,7 @@ trait ViewerAppPluginPages
                     $act = self::matrixRun( $c['action']['run'] ?? null ) !== null ? $txt( $c['action']['label'] ?? 'start', 40 ) : null;
                     // confirm: a question the page asks before it starts the run of the cell (a run that sends)
                     $ask = $act !== null && isset( $c['action']['confirm'] ) ? $txt( $c['action']['confirm'], 400 ) : '';
-                    $row['cells'][] = array( 'confirm' => $ask !== '' ? $ask : null, 'state' => $state, 'text' => $txt( $c['text'] ?? '', 200 ), 'title' => $txt( $c['title'] ?? '', 1000 ), 'at' => $at( $c['at'] ?? null ),
+                    $row['cells'][] = array( 'confirm' => $ask !== '' ? $ask : null, 'state' => $state, 'text' => $txt( $c['text'] ?? '', 200 ), 'short' => isset( $c['short'] ) ? $txt( $c['short'], 40 ) : null, 'title' => $txt( $c['title'] ?? '', 1000 ), 'at' => $at( $c['at'] ?? null ),
                         'run' => $run, 'files' => $files, 'compare' => $cmp, 'action' => $act, 'diff' => $run !== null && $jids[$run] );
                 }
                 $out['rows'][] = $row;
@@ -533,7 +551,7 @@ trait ViewerAppPluginPages
         }
         catch( Throwable $e )
         {
-            $out['columns'] = array(); $out['rows'] = array(); $out['actions'] = array();
+            $out['columns'] = array(); $out['rows'] = array(); $out['actions'] = array(); $out['overview'] = null;
             $out['error'] = 'cells of the plug-in: ' . substr( $e->getMessage(), 0, 300 );
         }
         return $out;
@@ -1419,7 +1437,7 @@ trait ViewerAppPluginPages
         }
         return array( 'name' => $b['name'], 'kind' => $b['kind'], 'title' => $b['title'], 'text' => $b['text'], 'fields' => $fields,
             'values' => (object)$stored['values'], 'saved_by' => $stored['saved_by'], 'saved_at' => $stored['saved_at'], 'defaults' => (object)$defaults,
-            'error' => $error );
+            'folded' => !empty( $b['folded'] ), 'error' => $error );
     }
 
     /** GET …/projects/<pid>/pages/<plugin>-<page>: the blocks with their stored values and the defaults of the plug-in */

@@ -13,7 +13,9 @@
  */
 function outlineOf(root) {
     const part = h => h.closest('.plugin-report-section');
-    return [...root.querySelectorAll('h2, h3')].filter(h => h.textContent.trim() !== '' && h.getClientRects().length > 0 && !h.closest('details:not([open]), dialog, td')
+    // the heading of a folded block is its summary: shown
+    const folded = h => { const d = h.closest('details:not([open])'); return d && !(h.closest('summary') && h.closest('summary').parentElement === d && !d.parentElement.closest('details:not([open])')); };
+    return [...root.querySelectorAll('h2, h3')].filter(h => h.textContent.trim() !== '' && h.getClientRects().length > 0 && !h.closest('dialog, td') && !folded(h)
         && (!part(h) || h.closest('.plugin-report').querySelectorAll('.plugin-report-section > h3').length > 1))
         .map(h => ({ node: h, level: h.tagName === 'H2' ? 2 : part(h) ? 4 : 3, text: h.textContent.trim() }));
 }
@@ -43,6 +45,8 @@ function pageOutline(root) {
         }
     };
     const jump = (i) => {
+        const fold = i.node.closest('summary');
+        if (fold) fold.parentElement.open = true;
         i.node.scrollIntoView({ block: 'start' });
         i.node.tabIndex = -1;
         i.node.focus({ preventScroll: true });

@@ -645,6 +645,8 @@ UTIL:
   test: tests/test_export_xlsx.php
 * config-viewer | long pages: the sections of the opened project tab (e.g. SCM migration: Steps, Exceptions, Review ...) and of a global plug-in page stand in the bar on the left - a click jumps there, the section that is read is marked. From three sections on
   test: tests/test_config_viewer.php
+* config viewer | plug-in pages: a matrix (e.g. configurations x releases of the release validation) can be drawn as an overview - how many rows are ok / changed / failed / open as buttons that show only these, one line per row with the result first, and the times, files and every change of a row when it is opened ("overview", "details" and "short" of a matrix block). A form block with "folded" is folded once it is saved
+  test: tests/test_config_viewer.php
 
 BUGFIX:
 * type=device actions=exportToExcel / exportToHtml | SCM folders, Panorama device groups: a name is indented below the rows that are in the list only - a list of firewalls (devicetype=deviceonprem) is not indented any more. test: tests/test_scm_folder_tree.php

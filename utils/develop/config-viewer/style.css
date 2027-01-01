@@ -122,6 +122,45 @@ table.matrix td { white-space: normal; max-width: 260px; }
 .diffentry { margin: 2px 0 2px 12px; }
 .diffkind h3 { font-size: 14px; margin: 10px 0 4px; }
 .matrixfiles a { display: inline-block; margin: 3px 8px 0 0; font-size: 12px; }
+/* a matrix as an overview (pluginMatrixOverview): counts as filter buttons, one line per row, a row opens below itself */
+.mxhead { align-items: center; margin: 8px 0; }
+.mxtiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.mxtile { padding: 6px 14px; }
+.mxtile b { font-size: 20px; }
+.mxchip { display: inline-block; white-space: nowrap; border-radius: 6px; padding: 1px 8px; font-size: 13px; }
+.mxsign { font-weight: 700; }
+.mxchip, .mxtile { background: var(--bg); }
+.mxsign, .mxtile[class*="mx-"] b { color: var(--muted); }
+.mxchip.mx-ok, .mxtile.mx-ok { background: var(--ok-bg); } .mxtile.mx-ok { border-color: var(--ok-line); }
+.mxchip.mx-warn, .mxtile.mx-warn { background: var(--note-bg); } .mxtile.mx-warn { border-color: var(--note-line); }
+.mxchip.mx-fail, .mxtile.mx-fail { background: var(--bad-bg); } .mxtile.mx-fail { border-color: var(--bad-line); }
+.mxchip.mx-running, .mxtile.mx-running { background: var(--tint); }
+.mx-ok .mxsign, .mxtile.mx-ok b { color: var(--ok); }
+.mx-warn .mxsign, .mxtile.mx-warn b { color: var(--note); }
+.mx-fail .mxsign, .mxtile.mx-fail b { color: var(--warn); }
+.mx-running .mxsign, .mxtile.mx-running b { color: var(--accent); }
+.mxtile[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mxwrap { container-type: inline-size; }
+table.mxtable { width: auto; min-width: 60%; }
+table.mxtable td.mxname, table.mxtable th.mxname { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+table.mxtable th.mxname { background: var(--bg); }
+table.mxtable th, table.mxtable td { padding: 4px 5px; vertical-align: middle; }
+table.mxtable thead th { white-space: normal; min-width: 52px; max-width: 104px; vertical-align: bottom; }
+.mxsum { font-weight: 400; font-size: 11px; }
+.mxrow { cursor: pointer; }
+table.mxtable .mxrow:hover td, table.mxtable .mxrow.pshown td { background: var(--tint); }
+table.mxtable td.mxname { max-width: 210px; }
+button.mxopen { border: 0; background: none; padding: 2px 0; font-weight: 600; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+table.mxtable tr.mxdetail > td { max-width: none; white-space: normal; padding: 0; background: var(--bg); }
+/* as wide as what is seen of the table, also when it is scrolled */
+.mxbox { position: sticky; left: 0; width: 100cqw; box-sizing: border-box; padding: 8px 14px 14px 30px; }
+.mxfull { display: flex; flex-wrap: wrap; gap: 12px 26px; margin-bottom: 8px; }
+.mxitem b { display: block; font-size: 12px; color: var(--muted); }
+.mxchange { margin: 8px 0; }
+.mxchange ul { margin: 4px 0; padding-left: 20px; font-size: 13px; overflow-wrap: anywhere; }
+details.pfold > summary, details.phelp > summary { cursor: pointer; }
+details.pfold > summary h3 { display: inline; }
+details.phelp { margin: 4px 0; font-size: 13px; }
 /* stats compare: what exists in one run only, folded */
 details.statsonly { margin-top: 10px; }
 details.statsonly summary { cursor: pointer; color: var(--accent); }

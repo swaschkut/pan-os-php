@@ -493,7 +493,9 @@ class ViewerPlugins
             if( count( $fields ) < 1 || count( $fields ) > 200 )
                 throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': 1 to 200 fields' );
             $blocks[$b['name']] = array( 'name' => $b['name'], 'kind' => 'form', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
-                'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => $fields, 'defaults' => $b['defaults'] ?? null, 'check' => $b['check'] ?? null );
+                'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => $fields, 'defaults' => $b['defaults'] ?? null, 'check' => $b['check'] ?? null,
+                // folded once it is saved (settings that are set once)
+                'folded' => !empty( $b['folded'] ) );
         }
         if( count( $blocks ) < 1 || count( $blocks ) > 20 )
             throw new Exception( 'page ' . $page . ': 1 to 20 blocks' );

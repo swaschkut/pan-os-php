@@ -825,6 +825,15 @@ array( 'name' => 'grid', 'kind' => 'matrix', 'title' => 'Runs', 'cells' => funct
 a row can have `at` (a time, seconds since 1970): the viewer shows it in the time of the browser. A cell can have
 `compare` (two runs of the project with a stats result): a link "stats" opens "Compare stats" of the two in a tab.
 
+**A matrix as an overview.** cells() can return `overview` - `array( 'result' => '<key of the column with the result of a
+row>', 'rows' => 'configuration', 'labels' => array( 'warn' => 'changed', … ) )`: the page then shows how many rows are ok /
+changed / failed / running / open (a click shows only these), one line per row with its result first and only a sign and
+a short word per cell (`short` of the cell; not given: its `text`, nothing for ok), and only the actions that have
+something to start. A click on a row opens it: every cell in full with its time and files, then `details` of the row -
+`array( array( 'title' => '…', 'state' => 'warn', 'text' => '…', 'lines' => array( … ) ), … )` (at most 40, 100 lines
+each). A row with a failed cell counts as failed. A **form block** with `'folded' => TRUE` is folded once it is saved
+(settings that are set once).
+
 **Starting runs from a matrix.** A cell can have `action` - `array( 'label' => 'start', 'run' => array( 'type' =>
 'playbook', 'cid' => '<cid>', 'values' => array( … ) ) )` - and cells() can return `actions` for the block -
 `array( array( 'name' => 'missing', 'label' => 'Generate what is missing', 'title' => '…', 'runs' => array( <run>, … ) ) )`.
