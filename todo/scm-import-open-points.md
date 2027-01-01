@@ -141,11 +141,14 @@ pan.dev and the PAN-OS definitions of `pan-os-codegen`), so the entries are writ
       timeouts, update schedules, login banner. The names of the API are in `PanSCMAPIConnector::TYPE_API_NAMES`; the
       types, the files of the export and the sections of the config viewer keep their names. Open: check with a tenant.
 
-## Not ours
+## Device settings and route lists: HTTP 500 was ours
 
-HTTP 500 for `general-settings`, `service-settings`, `authentication-settings`, `session-settings`, `tcp-settings`,
-`content-id-settings`, `vpn-settings`, `route-access-lists`, `route-prefix-lists`: the API answers with a server error for
-every container. The export asks 8 containers, then leaves the type out and lists it in the checklist.
+**Status:** done, 2027-01-02. The NGFW device settings (`/config/device/v1/*`), `route-access-lists` and
+`route-prefix-lists` answer HTTP 500 as soon as the request has `limit` or `offset`, and HTTP 200 without them (tested on a
+tenant, all 14 types, folder and firewall). Until now they were never read and this page called it a fault of the API.
+`PanSCMAPIConnector::isListWithoutPages()`.
+
+- [ ] Check with an export that has data: inherited settings only at the folder, `type=scm-export-xml`, tenant sync.
 
 ## 6. `securityprofiletype=spyware` on SCM: anti-spyware and DNS security
 

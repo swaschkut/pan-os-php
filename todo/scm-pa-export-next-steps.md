@@ -256,7 +256,7 @@ was found; wrong items are fixed in the code afterwards.
 - [ ] `nat-rules`, `pbf-rules`, `qos-policy-rules`, `sdwan-rules` accept `position=pre|post` (otherwise: one rule base).
 - [ ] Device folders: does `folder=<serial>` work, or is the `device=<serial>` fallback used (see the `url` in
       `config/folders/<serial>/*.json`)? Which owner field do device objects carry (`folder` / `device`)?
-- [ ] Device settings (`general-settings` …): list with `name` or single object? (key in `ENDPOINT_META`)
+- [x] Device settings (`general-settings` …): a list without `name`, one entry per container; no `limit` / `offset`.
 - [ ] `config/devices.csv` matches SCM device management (serials, folder, connected, version, HA peer);
       `grep` for a known authcode in the export finds nothing.
 - [ ] Prisma Access folders: no network / identity files in `config/folders/<PA folder>/` (covered by the PA areas).

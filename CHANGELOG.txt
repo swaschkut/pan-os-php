@@ -655,6 +655,8 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* SCM | the NGFW device settings (general, management interface, services, service routes, authentication, login banner, session, session timeouts, TCP, Content-ID, VPN, update schedule), route access lists and route prefix lists were never read: SCM answers HTTP 500 when the request has limit / offset. Now asked without them - type=scm-export, in=scm-api:// (type=config-section, config viewer), compare / sync
+  test: tests/test_scm_connector_pages.php, tests/test_system_settings.php
 * type=scm-export area=config | a type whose first 8 queries all answered HTTP 5xx was left out for every other container without another question: a short fault of the API was enough, and an answer for a firewall that was there already was dropped. Now a folder, a snippet and a firewall are asked again after 5 seconds and the type is given up only if none answers; queries answered with HTTP 5xx while the type answers elsewhere are sent once more
   "endpoint(s) failed" counts only queries that were sent; the containers left out are counted on their own ("endpoint(s) not queried", manifest.json not_queried), NEW line with the types: "N type(s) answer with a server error (HTTP 500), not exported: ..."
   test: tests/test_scm_export_config_mode.php

@@ -1272,10 +1272,7 @@ class PanSCMAPIConnector
         else
             $url .= "/config/objects/v1/" . $type . "?".$foldertype."=" . $folderName;
 
-        $url .= "&limit=" . $this->global_limit;
-
-        if( $offset !== "" )
-            $url .= "&offset=" . $offset;
+        $url = self::pageUrl( $url, $this->global_limit, $offset );
 
         if( $type !== null && strpos($type, "-rule") !== FALSE )
         {
@@ -1493,10 +1490,7 @@ class PanSCMAPIConnector
         $url .= "/config/network/v1/" . ( self::TYPE_API_NAMES[$type] ?? $type ) . "?".$foldertype."=" . $folderName;
 
 
-        $url .= "&limit=" . $this->global_limit;
-
-        if( $offset !== "" )
-            $url .= "&offset=" . $offset;
+        $url = self::pageUrl( $url, $this->global_limit, $offset );
 
         if( strpos($type, "-rule") !== FALSE )
         {
@@ -1509,6 +1503,8 @@ class PanSCMAPIConnector
 
         $jsonArray = $this->curl_request_SCM( $url);
 
+        if( is_array( $jsonArray ) && self::isListWithoutPages( $url ) )
+            return array_is_list( $jsonArray ) ? array( 'data' => $jsonArray, 'total' => count( $jsonArray ) ) : $jsonArray;
 
         if( $jsonArray !== null
             && isset($jsonArray['total'])
@@ -1844,6 +1840,29 @@ class PanSCMAPIConnector
     const DEVICE_SETTINGS_TYPES = array( 'general-settings', 'management-interface-settings', 'service-settings', 'service-route-settings',
         'authentication-settings', 'login-banner-settings', 'session-settings', 'session-timeouts-settings', 'tcp-settings',
         'content-id-settings', 'vpn-settings', 'update-schedule-settings' );
+
+    /** lists of /config/network/v1 that are answered without limit / offset only (the published description names them) */
+    const LISTS_WITHOUT_PAGES = array( 'route-access-lists', 'route-prefix-lists' );
+
+    /**
+     * a list SCM gives in one answer: with the parameter limit or offset it answers HTTP 500 (seen on a tenant with any
+     * limit, 2027-01-01) - the NGFW device settings (/config/device/v1, no limit / offset in the published description
+     * either) and LISTS_WITHOUT_PAGES
+     */
+    public static function isListWithoutPages( string $url ): bool
+    {
+        $path = (string)parse_url( $url, PHP_URL_PATH );
+        return strpos( $path, '/config/device/v1/' ) !== FALSE
+            || ( strpos( $path, '/config/network/v1/' ) !== FALSE && in_array( basename( $path ), self::LISTS_WITHOUT_PAGES, TRUE ) );
+    }
+
+    /** $url with limit and offset - as it is for a list without pages */
+    private static function pageUrl( string $url, $limit, $offset ): string
+    {
+        if( self::isListWithoutPages( $url ) )
+            return $url;
+        return $url . ( strpos( $url, "?" ) !== FALSE ? "&" : "?" ) . "limit=" . $limit . ( $offset !== "" ? "&offset=" . $offset : "" );
+    }
 
     /**
      * an NGFW device setting of SCM into the XML of its folder / snippet / device: device-settings/<type> with the
@@ -3458,9 +3477,7 @@ class PanSCMAPIConnector
 
         for( $page = 0; $page < 10000; $page++ )
         {
-            $url = $base . $url_config;
-            $url .= ( strpos($url, "?") !== FALSE ) ? "&" : "?";
-            $url .= "limit=" . $limit . "&offset=" . $offset;
+            $url = self::pageUrl( $base . $url_config, $limit, $offset );
 
             $result = $this->sendSCMAPIRequest( "GET", $url, false, FALSE );
             //rate limit / server error: retry with backoff
@@ -3505,6 +3522,8 @@ class PanSCMAPIConnector
             }
 
             $entries = $list['list'];
+            if( self::isListWithoutPages( $url_config ) )
+                return array( 'http_code' => $httpCode, 'data' => $entries, 'total' => count($entries), 'is_list' => true, 'raw' => null, 'errors' => null );
             //endpoint ignores offset: the same page again -> stop
             $first = count($entries) > 0 ? json_encode($entries[0]) : null;
             if( $page > 0 && $first !== null && $first === $previousFirst )
@@ -3683,9 +3702,7 @@ class PanSCMAPIConnector
 
                 $this->getAccessToken();
                 $base = ( strpos($urls[$key], "https://") === 0 ) ? "" : $this->url_api;
-                $url = str_replace( ' ', '%20', $base . $urls[$key] );
-                $url .= ( strpos($url, "?") !== FALSE ) ? "&" : "?";
-                $url .= "limit=" . $limit . "&offset=" . $offset;
+                $url = self::pageUrl( str_replace( ' ', '%20', $base . $urls[$key] ), $limit, $offset );
                 if( $this->showApiCalls )
                     PH::print_stdout( "URL: " . $url . "\nMETHOD: GET (parallel)" );
 
@@ -3786,6 +3803,12 @@ class PanSCMAPIConnector
                 $state[$key]['http_code'] = $httpCode;
                 if( $list['total'] !== null )
                     $state[$key]['total'] = $list['total'];
+                //one answer with everything
+                if( self::isListWithoutPages( $urls[$key] ) )
+                {
+                    $state[$key]['total'] = count($entries);
+                    continue;
+                }
 
                 if( $firstPageOnly )
                     continue;

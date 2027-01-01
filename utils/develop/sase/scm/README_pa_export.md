@@ -429,8 +429,9 @@ others; `config.by_group` holds the share of each group in the whole time.
 
 HTTP 429 (rate limit): the export lowers `config-parallel` once to 8 for the rest of the run (console `! HTTP 429 …`,
 warning, `manifest.json` → `config.parallel_lowered`); lower it further by hand if 429 answers stay frequent.
-A type whose first 8 queries all answer HTTP 5xx (on some tenants route-access-lists, route-prefix-lists and the device
-setting types answer HTTP 500 in every folder) is asked again after 5 seconds: one folder, one snippet, one firewall. If
+The device setting types, route-access-lists and route-prefix-lists are asked without `limit` / `offset`: with them SCM
+answers HTTP 500.
+A type whose first 8 queries all answer HTTP 5xx is asked again after 5 seconds: one folder, one snippet, one firewall. If
 one of them answers, the type is read as usual; if none does, the other containers are not queried: console `! the first
 8 queries answered HTTP 500, asked again after 5 s (folder: HTTP 500, …) - N container(s) not queried`, `manifest.json` →
 `config.server_error_types`, one checklist item "Types answering with a server error" instead of one failed endpoint per

@@ -5,6 +5,8 @@
  *   in the order of the ids (sort=id) - sequential (getSCMResourceAll) and parallel (getSCMResourceAllParallel)
  * - a page size refused with HTTP 400: the list is read with pages of 1000
  * - getSCMResourceAllParallel(..., firstPageOnly): one request per URL, "total" of the list (count check of the export)
+ * - NGFW device settings, route access lists, route prefix lists: HTTP 500 with limit / offset - asked without them
+ *   (export: sequential, parallel, count; import in=scm-api://: getResource, getNetworkResource)
  *
  *   php tests/test_scm_connector_pages.php
  */
@@ -23,11 +25,19 @@ function eq( $got, $want, $what )
         $failed[] = " - " . $what . "\n      expected " . json_encode( $want ) . "\n      got      " . json_encode( $got );
 }
 
-/** the answer of the stand-in API: 2500 entries; without sort=id every request sees another order */
-function standInPage( $query, &$requests )
+/** the answer of the stand-in API: 2500 entries; without sort=id every request sees another order; some lists refuse limit */
+function standInPage( $query, &$requests, $path = '' )
 {
     parse_str( $query, $q );
     $requests++;
+    if( strpos( $path, '/config/device/v1/' ) === 0 || preg_match( '#/route-(access|prefix)-lists$#', $path ) )
+    {
+        if( isset( $q['limit'] ) || isset( $q['offset'] ) )
+            return array( 500, null );
+        // ( the settings are the list itself, the network lists have "data" )
+        $rows = ( $q['folder'] ?? '' ) === 'All' ? array() : array( array( 'id' => 's-1', 'folder' => 'F', 'general' => array( 'timezone' => 'UTC' ) ), array( 'id' => 's-2', 'folder' => 'F' ) );
+        return array( 200, strpos( $path, '/config/device/v1/' ) === 0 ? $rows : array( 'data' => $rows, 'offset' => 0, 'limit' => 1, 'total' => count( $rows ) ) );
+    }
     $limit = (int)( $q['limit'] ?? 200 );
     $offset = (int)( $q['offset'] ?? 0 );
     if( isset( $q['maxlimit'] ) && $limit > (int)$q['maxlimit'] )
@@ -49,7 +59,7 @@ class StandInPagesConnector extends PanSCMAPIConnector
 
     public function sendSCMAPIRequest( $requestMethod, $url, $body = false, $exitOnError = TRUE, array $extraHeaders = array() )
     {
-        list( $code, $json ) = standInPage( (string)parse_url( $url, PHP_URL_QUERY ), $this->requests );
+        list( $code, $json ) = standInPage( (string)parse_url( $url, PHP_URL_QUERY ), $this->requests, (string)parse_url( $url, PHP_URL_PATH ) );
         return array( 'http_code' => $code, 'response' => json_encode( $json ), 'json' => $json, 'errors' => $code >= 400 ? PanSCMAPIConnector::errorsOf( $json, $code, json_encode( $json ) ) : null );
     }
 }
@@ -77,6 +87,22 @@ $r = $con->getSCMResourceAll( '/config/objects/v1/addresses?folder=F&maxlimit=10
 ob_end_clean();
 eq( array( count( $r['data'] ), $distinct( $r ), $r['errors'] ), array( 2500, 2500, null ), 'page size 10000 refused (HTTP 400): read with pages of 1000' );
 
+// lists without pages: one request, no limit
+$oneAnswer = array( 'set' => '/config/device/v1/general-settings?folder=F', 'none' => '/config/device/v1/tcp-settings?folder=All',
+    'acl' => '/config/network/v1/route-access-lists?folder=F', 'pfx' => '/config/network/v1/route-prefix-lists?folder=F' );
+$short = function( $r ) { return array( $r['http_code'], $r['errors'], is_array( $r['data'] ) ? count( $r['data'] ) : null, $r['total'] ); };
+$want = array( 'set' => array( 200, null, 2, 2 ), 'none' => array( 200, null, 0, 0 ), 'acl' => array( 200, null, 2, 2 ), 'pfx' => array( 200, null, 2, 2 ) );
+foreach( array( 10000, 1 ) as $limit )
+{
+    $con = new StandInPagesConnector( '1234567890' );
+    $got = array();
+    foreach( $oneAnswer as $k => $u )
+        $got[$k] = $short( $con->getSCMResourceAll( $u, $limit ) );
+    eq( array( $got, $con->requests ), array( $want, 4 ), 'sequential, page size ' . $limit . ': device settings / route lists without limit, one request each' );
+}
+eq( array( PanSCMAPIConnector::isListWithoutPages( 'https://x/config/network/v1/route-community-lists?folder=F' ), PanSCMAPIConnector::isListWithoutPages( '/config/objects/v1/addresses?folder=/config/device/v1/' ) ),
+    array( FALSE, FALSE ), 'every other list keeps limit and offset' );
+
 // parallel: stand-in server (PHP built-in web server)
 $dir = sys_get_temp_dir() . '/scmpages-' . getmypid();
 @mkdir( $dir );
@@ -87,7 +113,7 @@ $fn = new ReflectionFunction( 'standInPage' );
 $lines = file( __FILE__ );
 file_put_contents( $router, "<?php\n" . implode( '', array_slice( $lines, $fn->getStartLine() - 1, $fn->getEndLine() - $fn->getStartLine() + 1 ) )
     . '$n = (int)@file_get_contents(__DIR__ . "/n") + 1; file_put_contents(__DIR__ . "/n", $n);' . "\n"
-    . 'list( $code, $json ) = standInPage( (string)parse_url( $_SERVER["REQUEST_URI"], PHP_URL_QUERY ), $n );' . "\n"
+    . 'list( $code, $json ) = standInPage( (string)parse_url( $_SERVER["REQUEST_URI"], PHP_URL_QUERY ), $n, (string)parse_url( $_SERVER["REQUEST_URI"], PHP_URL_PATH ) );' . "\n"
     . 'http_response_code( $code ); header( "Content-Type: application/json" ); echo json_encode( $json );' . "\n" );
 $port = 0;
 $server = null;
@@ -132,6 +158,23 @@ else
     $r = $con->getSCMResourceAllParallel( array( 'a' => '/config/objects/v1/addresses?folder=F', 'b' => '/config/objects/v1/addresses?folder=G' ), 1, 8, TRUE );
     eq( array( count( $r['a']['data'] ), $r['a']['total'], $r['b']['total'] ), array( 1, 2500, 2500 ), 'first page only: one entry, "total" of the list' );
     eq( $con->parallelRequests - $before, 2, 'first page only: one request per URL' );
+
+    foreach( array( array( 10000, FALSE ), array( 1, TRUE ) ) as $p )
+    {
+        $before = $con->parallelRequests;
+        $got = array_map( $short, $con->getSCMResourceAllParallel( $oneAnswer, $p[0], 8, $p[1] ) );
+        eq( array( $got, $con->parallelRequests - $before ), array( $want, 4 ), 'parallel' . ( $p[1] ? ', first page only' : '' ) . ': device settings / route lists without limit, one request each' );
+    }
+    // the import ( in=scm-api:// )
+    ob_start();
+    $got = array();
+    foreach( PanSCMAPIConnector::DEVICE_SETTINGS_TYPES as $t )
+        $got[$t] = count( $con->getResource( $t, 'folder', 'F' )['data'] ?? array() );
+    foreach( PanSCMAPIConnector::LISTS_WITHOUT_PAGES as $t )
+        $got[$t] = count( $con->getNetworkResource( $t, 'folder', 'F' )['data'] ?? array() );
+    $n = count( $con->getResource( 'addresses', 'folder', 'F' )['data'] ?? array() );
+    ob_end_clean();
+    eq( array( count( $got ), array_unique( array_values( $got ) ), $n ), array( 14, array( 2 ), 2500 ), 'import: the 14 lists are read, addresses still page by page' );
 }
 
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";

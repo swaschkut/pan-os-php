@@ -4481,8 +4481,7 @@ class SCMPrismaAccessExport
     /** config area: requests in parallel after HTTP 429 (rate limit) - configParallel drops to this once */
     const CONFIG_PARALLEL_AFTER_429 = 8;
 
-    /** config area: a type whose first queries all answer HTTP 5xx is not queried further (e.g. the device setting
-     *  types of a tenant that answers HTTP 500 in every folder) */
+    /** config area: a type whose first queries all answer HTTP 5xx is not queried further */
     const CONFIG_SERVER_ERROR_ABORT = 8;
 
     /** @var int config area: seconds before such a type is asked again (one folder, one snippet, one firewall) - given up only

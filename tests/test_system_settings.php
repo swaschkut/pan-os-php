@@ -117,7 +117,7 @@ foreach( $folders as $folder )
     if( $sub !== null )
         $c->loadSCMConfig( $folder, $sub, 'device' );
 }
-eq( count( preg_grep( '#/config/device/v1/general-settings\?folder=ngfw-shared&#', $c->calls ) ), 1, 'SCM: device settings read per folder (/config/device/v1/<type>?folder=)' );
+eq( count( preg_grep( '#/config/device/v1/general-settings\?folder=ngfw-shared$#', $c->calls ) ), 1, 'SCM: device settings read per folder (/config/device/v1/<type>?folder=), without limit / offset' );
 $out = tempnam( sys_get_temp_dir(), 'scmset' ) . '.xml';
 $pan->save_to_file( $out );
 $g = section( $out, 'scm-general-settings', array( 'location=ngfw-shared' ) );
