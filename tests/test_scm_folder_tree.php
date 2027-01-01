@@ -77,6 +77,9 @@ foreach( array( 'export' => 'in=scm-export://export', 'file' => 'in=scm.xml' ) a
 eq( array_slice( array_keys( $r[0] ), 0, 15 ), array( 'ID', 'name', 'display_name', 'type', 'parent', 'snippets', 'attached to', 'reached_devices', 'reached_devices_resolved', 'reached_devices_count', 'folder_level', 'firewalls', 'firewalls_model', 'firewalls_software_version', 'path' ), 'the new columns are the last ones' );
 preg_match_all( '/padding-left: ([0-9.]+)em/', implode( '', $column( $r, 'html' ) ), $m );
 eq( $m[1], array( '1.5', '3', '1.5', '3', '4.5', '4.5', '6', '3' ), 'the name is indented by its depth' );
+$indent = function( string $arguments ) use ( $rows, $column ) { preg_match_all( '/padding-left: ([0-9.]+)em/', implode( '', $column( $rows( $arguments, 'i.html' ), 'html' ) ), $m ); return $m[1]; };
+eq( $indent( 'in=scm.xml devicetype=deviceonprem' ), array(), 'a list of firewalls only: not indented' );
+eq( $indent( 'in=scm.xml devicetype=container,deviceonprem ' . escapeshellarg( 'filter=(name regex /^East$|0011/)' ) ), array_fill( 0, 4, '1.5' ), 'a filter: indented below the folders that are in the list only' );
 eq( array_slice( $column( $r, 'display_name' ), 0, 5 ), array( 'Global', 'Prisma Access', 'Mobile Users Container', 'All Firewalls', 'East' ), 'display_name: the names of the screen, name stays the name of the API' );
 $f = $rows( 'in=scm.xml devicetype=container,devicecloud,deviceonprem', 'o.html', ',WhereUsed|UsedInLocation' );
 eq( $column( $f, 'name' ), array( 'All', 'Prisma Access', 'Mobile Users Container', 'Mobile Users', 'Mobile Users Explicit Proxy', 'Remote Networks', 'Service Connections', 'ngfw-shared', 'East', '001122334403', 'East-2 <a> & b', 'East-10', '001122334404', '001122334401', '001122334402', 'Lab', 'West' ), 'deployments and firewalls below their folder' );

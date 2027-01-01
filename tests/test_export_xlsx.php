@@ -80,8 +80,8 @@ exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapeshellarg( PHP_BINARY ) . '
     . ' type=device in=scm-export://export devicetype=deviceonprem actions=exportToExcel:firewalls.xlsx 2>&1 < /dev/null', $out );
 $rows = $read( $dir . '/firewalls.xlsx' );
 eq( array_map( function( $r ) { return array_slice( $r, 0, 3 ); }, $rows ), array( array( array( 's', 'ID', 0 ), array( 's', 'name', 0 ), array( 's', 'display_name', 0 ) ),
-    array( array( 'n', '1', 0 ), array( 's', '001122334401', 3 ), array( 's', 'fw-1', 0 ) ), array( array( 'n', '2', 0 ), array( 's', '001122334402', 3 ), array( 's', 'fw-2', 0 ) ) ),
-    'type=device devicetype=deviceonprem: the serial numbers with their zeros, indented as in the tree' );
+    array( array( 'n', '1', 0 ), array( 's', '001122334401', 0 ), array( 's', 'fw-1', 0 ) ), array( array( 'n', '2', 0 ), array( 's', '001122334402', 0 ), array( 's', 'fw-2', 0 ) ) ),
+    'type=device devicetype=deviceonprem: the serial numbers with their zeros, not indented (no folder in the list)' );
 
 echo "\n" . $checks . " checks, " . $failed . " failed\n";
 exit( $failed > 0 ? 1 : 0 );

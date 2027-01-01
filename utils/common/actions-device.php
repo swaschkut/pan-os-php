@@ -1912,6 +1912,14 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
             if( $context->util->objectsFilter === null )
                 array_unshift( $objectList, $panorama );
         }
+        // the places of the two trees that are a row of this report
+        $listedPaths = array();
+        foreach( $objectList as $object )
+        {
+            $place = $tree[spl_object_id($object)] ?? $dgTree[spl_object_id($object)] ?? null;
+            if( $place !== null )
+                $listedPaths[implode( "\0", $place['path'] )] = TRUE;
+        }
         $headers = '<th>ID</th><th>name</th>';
         if( $addScm )
             $headers .= '<th>display_name</th>';
@@ -1947,10 +1955,16 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
 
                 #$lines .= $context->encloseFunction(PH::getLocationString($object));
 
-                // a place in the folder tree: indented for the eye only, the text of the cell is the name
+                // a place in the folder tree: indented for the eye only, the text of the cell is the name. One step for
+                // each place above it that is a row of this report: a list of firewalls only is not indented
                 $place = $tree[spl_object_id($object)] ?? $dgTree[spl_object_id($object)] ?? null;
-                if( $place !== null && $place['depth'] > 0 )
-                    $lines .= '<td style="white-space: nowrap"><span style="padding-left: ' . ( 1.5 * $place['depth'] ) . 'em">' . PH::panosphp_htmlspecialchars( $object->name() ) . '</span></td>';
+                $indent = 0;
+                if( $place !== null )
+                    for( $n = count( $place['path'] ) - 1; $n > 0; $n-- )
+                        if( isset( $listedPaths[implode( "\0", array_slice( $place['path'], 0, $n ) )] ) )
+                            $indent++;
+                if( $indent > 0 )
+                    $lines .= '<td style="white-space: nowrap"><span style="padding-left: ' . ( 1.5 * $indent ) . 'em">' . PH::panosphp_htmlspecialchars( $object->name() ) . '</span></td>';
                 else
                     $lines .= $context->encloseFunction( $object === $panorama ? 'shared' : $object->name() );
                 if( $addScm )
