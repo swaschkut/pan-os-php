@@ -189,6 +189,8 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                     $r = $this->readFile( $file );
                     if( $r === null )
                         continue;
+                    // ( the copies of an inherited crypto profile are no objects of this folder )
+                    $r['data'] = SCMInheritedProfiles::ofExport( $this->exportDir, substr( $file, strlen( $this->exportDir ) + 1 ), $r['data'] );
                     foreach( $r['data'] as $o )
                     {
                         if( !is_array( $o ) )

@@ -655,6 +655,10 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* SCM | IKE / IPsec crypto profiles of a folder above (e.g. 'All') were written as profiles of every folder and every firewall below: the SCM API names the folder that was asked as their owner, not the one they are defined in. A profile now belongs to the topmost folder that holds its id, all others inherit it - type=scm-export (every folder is read for these two types), type=scm-export-xml, in=scm-api://, in=scm-export:// and the compare / sync of exports, also for exports made before
+  test: tests/test_scm_inherited_profiles.php
+* SCM | type=ike-profile, ike-gateway, ipsec-profile and ipsec-tunnel with in=scm-export:// / in=scm-api:// listed no objects of the folders, snippets and firewalls
+  test: tests/test_scm_inherited_profiles.php
 * type=device actions=exportToExcel / exportToHtml | SCM folders, Panorama device groups: a name is indented below the rows that are in the list only - a list of firewalls (devicetype=deviceonprem) is not indented any more. test: tests/test_scm_folder_tree.php
 * actions=exportToExcel / exportToHtml | Excel: a serial number keeps its leading zeros in every cell - also where a cell holds several lines (reached_devices); marked as text twice (number format and x:str). test: tests/test_cli_security.php
 * type=scm-export area=config | NEW file config/devices.xlsx next to devices.csv: the same device list for Excel (opened from the CSV file, Excel drops the leading zeros of a serial number). test: tests/test_scm_export_config_mode.php

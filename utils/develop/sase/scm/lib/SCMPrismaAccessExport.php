@@ -3045,7 +3045,9 @@ class SCMPrismaAccessExport
     public $noConfigFolders = array();
 
     /** config types queried for every container also in leaf mode (per folder overrides hide the parent value) */
-    const CONFIG_ALL_MODE_TYPES = array( 'variables' );
+    // crypto profiles: no answer names the owner of an inherited one (SCMInheritedProfiles) - only the answers of the folders
+    // in between show where it starts; the count check can not tell
+    const CONFIG_ALL_MODE_TYPES = array( 'variables', 'ike-crypto-profiles', 'ipsec-crypto-profiles' );
 
     /** owners of predefined content - not in the folder / snippet list, never exported (counted only) */
     const PREDEFINED_OWNERS = array( 'snippet:predefined', 'folder:predefined' );
@@ -4097,6 +4099,27 @@ class SCMPrismaAccessExport
                         if( !isset($notExportedIds[$owner][$name]) || $notExportedIds[$owner][$name] < $n )
                             $notExportedIds[$owner][$name] = $n;
                     unset( $result );
+                }
+            }
+
+            // IKE / IPsec crypto profiles: the answers name the folder that was asked as owner - a profile of a folder above
+            // or of a snippet is inherited (SCMInheritedProfiles)
+            if( in_array( $type['name'], SCMInheritedProfiles::TYPES, TRUE ) )
+            {
+                $held = array();
+                foreach( $collected as $ck => $byName )
+                    $held[$ck] = $byName[$type['name']]['objects'] ?? array();
+                $above = function( $name ) use ( $folderInfo ) {
+                    $out = array();
+                    foreach( $folderInfo[$name]['inheritance_chain'] ?? array() as $level )
+                        if( $level['kind'] === 'folder' && $level['name'] !== $name )
+                            $out[] = $level['name'];
+                    return $out;
+                };
+                foreach( SCMInheritedProfiles::inherited( $held, $above ) as $ck => $s )
+                {
+                    $collected[$ck][$type['name']]['objects'] = SCMInheritedProfiles::own( $held[$ck], $s );
+                    $collected[$ck][$type['name']]['inherited'] = ( $collected[$ck][$type['name']]['inherited'] ?? 0 ) + count( $s );
                 }
             }
 

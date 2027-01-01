@@ -1672,6 +1672,9 @@ class PanSCMAPIConnector
 
             }
         }
+
+        if( in_array( $utilType, array( 'ike-gateway', 'ike-profile', 'ipsec-profile', 'ipsec-tunnel' ), TRUE ) )
+            $this->loadNetworkObjects();
     }
 
     /**
@@ -1771,6 +1774,7 @@ class PanSCMAPIConnector
         $entry->setAttribute( 'name', $name );
         $node->appendChild( $entry );
         self::jsonToXml( $entry, $fields );
+        $this->networkChanged[spl_object_id( $sub )] = $sub;
         // the one tag of these types PAN-OS writes with "_"
         foreach( iterator_to_array( $entry->getElementsByTagName( 'num-prefixes' ) ) as $n )
         {
@@ -2215,6 +2219,47 @@ class PanSCMAPIConnector
         return (string)$entry[$key];
     }
 
+    /** @var array type => signature => name => location: where the crypto profiles were loaded (SCMInheritedProfiles) */
+    private $profilesLoaded = array();
+
+    /** is the crypto profile already there in a folder above $sub or in a snippet? (loadOrder(): they are loaded before) */
+    private function inheritedProfile( string $type, $object, $sub ): bool
+    {
+        $s = SCMInheritedProfiles::signature( $object );
+        if( $s === null )
+            return FALSE;
+        if( !$sub instanceof Snippet )
+        {
+            $above = $sub->parentLocations();
+            foreach( $this->profilesLoaded[$type][$s] ?? array() as $there )
+                if( $there instanceof Snippet || ( $there !== $sub && in_array( $there, $above, TRUE ) ) )
+                    return TRUE;
+        }
+        $this->profilesLoaded[$type][$s][spl_object_id( $sub )] = $sub;
+        return FALSE;
+    }
+
+    /** @var array locations whose <network> got entries */
+    private $networkChanged = array();
+
+    /**
+     * type=ike-gateway / ike-profile / ipsec-profile / ipsec-tunnel work on the objects of the location: read from the
+     * <network> just written, as from a file (before: the entries were in the XML only, the types listed none)
+     */
+    private function loadNetworkObjects(): void
+    {
+        foreach( $this->networkChanged as $sub )
+        {
+            $node = SCMCommon::networkNode( $sub->xmlroot );
+            if( !is_object( $node ) )
+                continue;
+            $sub->network = new NetworkPropertiesContainer( $sub );
+            $sub->network->load_from_domxml( $node );
+            $sub->network->load_from_domxml_2( $node );
+        }
+        $this->networkChanged = array();
+    }
+
     private function importConfigObjects( $baseSub, $folder, $type, $jsonArray, array &$pendingMembers, array &$skippedDynamic )
     {
         // ( the NGFW device settings are entries without a name )
@@ -2268,6 +2313,10 @@ class PanSCMAPIConnector
                 if( $object['device'] !== $folder )
                     continue;
             }
+
+            // an IKE / IPsec crypto profile a folder above or a snippet holds as well: inherited, not one of this folder
+            if( in_array( $type, SCMInheritedProfiles::TYPES, TRUE ) && $this->inheritedProfile( $type, $object, $sub ) )
+                continue;
 
             if( $this->showApiCalls )
             {
