@@ -95,9 +95,11 @@ These UTIL scripts can help to manipulate/improve PAN-OS config files or help au
   
       pan-os-php type=rule in=config.xml location=any 'actions=exportToExcel:rules.html,ResolveAddressSummary|ResolveServiceSummary'
       pan-os-php type=rule in=config.xml location=any 'actions=exportToExcel:rules.xls,ResolveAddressSummary|ResolveServiceSummary'
+      pan-os-php type=rule in=config.xml location=any 'actions=exportToExcel:rules.xlsx,ResolveAddressSummary|ResolveServiceSummary'
       pan-os-php type=html-merger projectfolder=reports exportCSV=report.xlsx pretty
 
   - a `.html` name: the report as a page for the browser (search, filter per column).
+  - a `.xlsx` name: a real workbook, for Excel and Google Sheets - serial numbers keep their leading zeros in both.
   - a `.xls` name: the same table as a sheet for Excel - Tahoma 10, each column as wide as its lines need (a few very
     long lines do not widen a column for every row; at most about 100 characters), cells aligned to the top, every
     second row shaded, the header row fixed and with Excel's filter. Excel keeps 32,767 characters of a cell: a longer

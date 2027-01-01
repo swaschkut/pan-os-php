@@ -16,7 +16,7 @@ end are made from the code; `tests/test_dependencies.php` fails when they and th
 | `iconv` | in `php8.5-common` | core | descriptions with a wrong character set |
 | `bcmath` | `php8.5-bcmath` | core | IPv6 addresses and ranges (numbers over 64 bit) |
 | `xmlreader`, `simplexml` | `php8.5-dom` (`php8.5-xml`) | part | a look at the head of a large file (platform, version), `type=playbook`, config viewer; `type=xml-op-json`, `chainguard` |
-| `zip` | `php8.5-zip` | part | `type=support-file`, `panw-data`, `idmz-onboarding`, `maxmind-update`, `api-replay=<bundle>` (API without a network path), downloads of the config viewer |
+| `zip` | `php8.5-zip` | part | `actions=exportToExcel:<name>.xlsx`, `type=support-file`, `panw-data`, `idmz-onboarding`, `maxmind-update`, `api-replay=<bundle>` (API without a network path), downloads of the config viewer |
 | `ldap` | `php8.5-ldap` | part | `type=ldap-query`, user groups in `type=rule` (actions with `ldapUser`), LDAP queries of the config viewer |
 | `gd` | `php8.5-gd` | part | `type=panw-data source=hardware`: white background of the product pictures |
 | `sodium` | in `php8.5-cli` | part | licensed plug-ins (signature, encrypted package), encrypted support file, secrets of the config viewer |
@@ -129,7 +129,7 @@ A new package goes into this file and into the Dockerfile, with `--no-install-re
 | `sodium` | `lib/misc-classes/PluginLicense.php`, `lib/misc-classes/PluginPackage.php`, `lib/misc-classes/SupportFile.php`, `utils/develop/config-viewer/lib/ViewerAppKeys.php` |
 | `tokenizer` | `utils/develop/dependencies/dependencies.php` |
 | `xmlreader` | `lib/misc-classes/PH.php`, `utils/develop/config-viewer/lib/ViewerApp.php`, `utils/develop/config-viewer/lib/ViewerAppContentData.php`, `utils/lib/PLAYBOOK__.php` |
-| `zip` | `lib/misc-classes/PanAPIOffline.php`, `lib/misc-classes/PanwData.php`, `lib/misc-classes/SupportFile.php`, `lib/misc-classes/panw-data/PanwSupportStore.php`, `utils/develop/config-viewer/lib/ViewerAppContentData.php`, `utils/develop/config-viewer/lib/ViewerAppJobs.php`, `utils/develop/config-viewer/lib/ViewerAppScmTab.php`, `utils/lib/IDMZ_ONBOARDING__.php`, `utils/lib/MAXMIND__.php`, `utils/lib/SUPPORTFILE__.php` |
+| `zip` | `lib/misc-classes/PanAPIOffline.php`, `lib/misc-classes/PanwData.php`, `lib/misc-classes/SupportFile.php`, `lib/misc-classes/panw-data/PanwSupportStore.php`, `utils/develop/config-viewer/lib/ViewerAppContentData.php`, `utils/develop/config-viewer/lib/ViewerAppJobs.php`, `utils/develop/config-viewer/lib/ViewerAppScmTab.php`, `utils/lib/IDMZ_ONBOARDING__.php`, `utils/lib/MAXMIND__.php`, `utils/lib/SUPPORTFILE__.php`, `utils/lib/XlsxTable.php` |
 | `zlib` | `lib/misc-classes/ChainGuard.php`, `lib/misc-classes/PdfText.php`, `utils/develop/sase/scm/lib/SCMBestPracticeChecks.php` |
 
 ### Python module → files

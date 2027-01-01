@@ -268,19 +268,26 @@ class ExportToHtmlHelper
         FilePutContents::putContents($filename, $content);
     }
 
-    /** what writeHtmlExport() writes: the page, or the sheet for a .xls name */
+    /** what writeHtmlExport() writes: the page; for a .xls name the page as a sheet; for a .xlsx name a real workbook */
     public static function fileContent(string $filename, string $headers, string $lines, string $extraJs = '', array $neverApply = array()): string
     {
         list( $headers, $lines ) = self::withoutNotApplicable( $headers, $lines, $neverApply );
 
         // Excel opens a .xls name as a sheet: with nowrap it shows only the first line of a cell and the row cannot be
         // resized (the lines stay in one cell: "br { mso-data-placement: same-cell; }" of the template)
-        $xls = preg_match( '/\.xls$/i', $filename ) === 1;
+        $xlsx = preg_match( '/\.xlsx$/i', $filename ) === 1;
+        $xls = $xlsx || preg_match( '/\.xls$/i', $filename ) === 1;
         if( $xls )
         {
             $lines = str_replace( '<td style="white-space: nowrap">', '<td>', $lines );
             $whole = $lines;
             $lines = self::xlsCutLongCells( $lines, $headers, basename( $filename ) );
+            if( $xlsx )
+            {
+                if( class_exists( 'PH', FALSE ) && PH::$shadow_json )
+                    PH::$JSON_OUT['export-table'] = self::tableData( $headers, $whole );
+                return self::xlsxFile( $headers, $lines, basename( $filename ) );
+            }
             // the header cells carry Excel's filter
             $headers = str_replace( '<th>', '<th x:autofilter="all">', $headers );
         }
@@ -404,20 +411,10 @@ class ExportToHtmlHelper
     );
 
     /**
-     * A .xls export as Excel should show it - the sheet type=html-merger "pretty" writes into the workbook:
-     *  - one <col> per column with the width of the same rule (HTMLExcelMerge.py, column_pixels): as wide as its
-     *    widest line; a column with a line of over 350 pixels whose cells need three quarters of that or less in 99
-     *    of 100 cases: only as wide as those need, at least half the widest line; never narrower than the header,
-     *    never wider than 700 pixels
-     *  - the data cells and the header in 10 points (the widths are those of Tahoma 10), the data cells aligned to
-     *    the top, so that the lines of neighbouring cells stand side by side
-     *  - every second row shaded #E8EDF3
-     *  - the header row frozen, with Excel's filter (the header cells carry x:autofilter); the sheet named as the file
-     *  - without the search-index box of the browser page: Excel showed its two texts as rows 1 and 2
-     * @param string $content the document buildHtmlExport() made of $headers and $lines
-     * @param string $name the file name, for the name of the sheet
+     * the columns of a sheet: as wide as xlsLikeWorkbook() describes it
+     * @return array array( header texts, pixels per column, number of rows )
      */
-    private static function xlsLikeWorkbook( string $content, string $headers, string $lines, string $name ): string
+    private static function sheetColumns( string $headers, string $lines ): array
     {
         $widest = max( self::TAHOMA_10 );
         $pixels = function( string $text ) use ( $widest ): float {
@@ -444,7 +441,7 @@ class ExportToHtmlHelper
                 $heads[] = $plain( $h );
         $columns = count( $heads );
         if( $columns === 0 )
-            return $content;
+            return array( array(), array(), 0 );
 
         // per column the widest line of each cell that is not empty
         $cells = array_fill( 0, $columns, array() );
@@ -490,7 +487,7 @@ class ExportToHtmlHelper
             $pos = $end + 5;
         }
 
-        $colgroup = '<colgroup>';
+        $widths = array();
         foreach( $heads as $j => $head )
         {
             // the header: bold (up to 1.22 times as wide), with 16 pixels for a filter button
@@ -507,11 +504,78 @@ class ExportToHtmlHelper
                 $width = min( max( $fit, $width ), 700 );
             }
             // Excel pads a cell by 7 pixels
-            $px = (int)round( $width + 7, 0, PHP_ROUND_HALF_EVEN );
+            $widths[] = (int)round( $width + 7, 0, PHP_ROUND_HALF_EVEN );
+        }
+        return array( $heads, $widths, $rows );
+    }
+
+    /** a .xlsx name: the table as a workbook (XlsxTable) - columns, colours, filter as the sheet of a .xls name */
+    private static function xlsxFile( string $headers, string $lines, string $name ): string
+    {
+        require_once dirname(__FILE__) . '/XlsxTable.php';
+        list( $heads, $widths ) = self::sheetColumns( $headers, $lines );
+        $plain = function( string $html ): string {
+            $html = preg_replace( '#\s*<br\s*/?>\s*#i', "\n", $html ) ?? $html;
+            return trim( html_entity_decode( preg_replace( '/<[^>]*>/', '', $html ) ?? $html, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+        };
+        // Excel's indent: 9 pixels per level, only the name of a tree has it
+        $name_column = array_search( 'name', $heads, TRUE );
+        if( $name_column !== FALSE && preg_match_all( '/<span style="padding-left: ([0-9.]+)em"/', $lines, $p ) )
+            $widths[$name_column] += 9 * (int)round( (float)max( $p[1] ) / 1.5 );
+        $rows = function() use ( $lines, $plain ) {
+            $row = null;
+            $pos = 0;
+            while( preg_match( '/<(tr|td)\b[^>]*>/i', $lines, $m, PREG_OFFSET_CAPTURE, $pos ) )
+            {
+                $pos = $m[0][1] + strlen( $m[0][0] );
+                if( strtolower( $m[1][0] ) === 'tr' )
+                {
+                    if( $row !== null )
+                        yield $row;
+                    $row = array();
+                    continue;
+                }
+                $end = stripos( $lines, '</td>', $pos );
+                if( $end === FALSE )
+                    break;
+                $html = substr( $lines, $pos, $end - $pos );
+                // the name in a tree: 1.5em per level
+                $indent = preg_match( '/^\s*<span style="padding-left: ([0-9.]+)em"/', $html, $p ) ? (int)round( (float)$p[1] / 1.5 ) : 0;
+                $row[] = array( $plain( $html ), $indent );
+                $pos = $end + 5;
+            }
+            if( $row !== null )
+                yield $row;
+        };
+        return XlsxTable::build( preg_replace( '/\.xlsx$/i', '', $name ) ?? 'export', $heads, $widths, $rows() );
+    }
+
+    /**
+     * A .xls export as Excel should show it - the sheet type=html-merger "pretty" writes into the workbook:
+     *  - one <col> per column with the width of the same rule (HTMLExcelMerge.py, column_pixels): as wide as its
+     *    widest line; a column with a line of over 350 pixels whose cells need three quarters of that or less in 99
+     *    of 100 cases: only as wide as those need, at least half the widest line; never narrower than the header,
+     *    never wider than 700 pixels
+     *  - the data cells and the header in 10 points (the widths are those of Tahoma 10), the data cells aligned to
+     *    the top, so that the lines of neighbouring cells stand side by side
+     *  - every second row shaded #E8EDF3
+     *  - the header row frozen, with Excel's filter (the header cells carry x:autofilter); the sheet named as the file
+     *  - without the search-index box of the browser page: Excel showed its two texts as rows 1 and 2
+     * @param string $content the document buildHtmlExport() made of $headers and $lines
+     * @param string $name the file name, for the name of the sheet
+     */
+    private static function xlsLikeWorkbook( string $content, string $headers, string $lines, string $name ): string
+    {
+        list( $heads, $widths, $rows ) = self::sheetColumns( $headers, $lines );
+        $columns = count( $heads );
+        if( $columns === 0 )
+            return $content;
+
+        $colgroup = '<colgroup>';
+        foreach( $widths as $px )
             $colgroup .= '<col width="' . $px . '" style="mso-width-source:userset;mso-width-alt:'
                 . (int)round( $px / 7.0 * 256, 0, PHP_ROUND_HALF_EVEN ) . ';width:'
                 . rtrim( rtrim( number_format( $px * 0.75, 2, '.', '' ), '0' ), '.' ) . 'pt">';
-        }
         $colgroup .= '</colgroup>';
 
         // Excel's own settings: the sheet name, the header row frozen, the range of the filter

@@ -2635,7 +2635,7 @@ DeviceCallContext::$supportedActions['exportInventoryToExcel'] = array(
                 $tableHeaders .= "<th>{$fName}</th>\n";
 
             require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
-            $content = ExportToHtmlHelper::buildHtmlExport($tableHeaders, $lines);
+            $content = ExportToHtmlHelper::fileContent($context->arguments['filename'], $tableHeaders, $lines);
         }
         require_once dirname(__FILE__) . '/../lib/FilePutContents.php';
         FilePutContents::putContents($context->arguments['filename'], $content);
@@ -2725,7 +2725,7 @@ DeviceCallContext::$supportedActions['display-devicegroup-firewalls'] = array(
 
         require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
         require_once dirname(__FILE__) . '/../lib/FilePutContents.php';
-        FilePutContents::putContents( $filename, ExportToHtmlHelper::buildHtmlExport( $headers, $lines ) );
+        FilePutContents::putContents( $filename, ExportToHtmlHelper::fileContent( $filename, $headers, $lines ) );
     },
     'args' => array(
         'filename' => array('type' => 'string', 'default' => 'false',
@@ -2859,7 +2859,7 @@ DeviceCallContext::$supportedActions['exportLicenseToExcel'] = array(
                 $tableHeaders .= "<th>{$fName}</th>\n";
 
             require_once dirname(__FILE__) . '/../lib/ExportToHtmlHelper.php';
-            $content = ExportToHtmlHelper::buildHtmlExport($tableHeaders, $lines);
+            $content = ExportToHtmlHelper::fileContent($context->arguments['filename'], $tableHeaders, $lines);
         }
 
         require_once dirname(__FILE__) . '/../lib/FilePutContents.php';

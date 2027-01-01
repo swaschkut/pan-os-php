@@ -1241,6 +1241,8 @@ class MERGER extends UTIL
             $filename = $this->exportcsvFile;
         else
             $filename = $this->exportcsvSkippedFile;
+        if( preg_match( '/\.xlsx$/i', $filename ) )
+            $content = ExportToHtmlHelper::fileContent( $filename, $headers, $lines );
         file_put_contents($filename, $content);
     }
 

@@ -4937,10 +4937,12 @@ class SCMPrismaAccessExport
         fclose( $fh );
 
         // the same list for Excel: opened from a CSV file, a serial number loses its leading zeros
+        if( !class_exists( 'ZipArchive' ) )
+            return;
         require_once dirname(__FILE__) . '/../../../../lib/ExportToHtmlHelper.php';
         $json = PH::$JSON_OUT;
-        file_put_contents( $this->exportDir . "/" . self::AREA_CONFIG . "/devices.xls",
-            ExportToHtmlHelper::fileContent( 'devices.xls', '<th>' . implode( '</th><th>', self::DEVICE_CSV_COLUMNS ) . '</th>', $rows ) );
+        file_put_contents( $this->exportDir . "/" . self::AREA_CONFIG . "/devices.xlsx",
+            ExportToHtmlHelper::fileContent( 'devices.xlsx', '<th>' . implode( '</th><th>', self::DEVICE_CSV_COLUMNS ) . '</th>', $rows ) );
         PH::$JSON_OUT = $json;
     }
 
@@ -4987,7 +4989,7 @@ class SCMPrismaAccessExport
         ksort($byModel);
         ksort($byFolder);
         return array(
-            'files' => array( self::AREA_CONFIG . '/03_devices.json', self::AREA_CONFIG . '/devices.csv', self::AREA_CONFIG . '/devices.xls' ),
+            'files' => array( self::AREA_CONFIG . '/03_devices.json', self::AREA_CONFIG . '/devices.csv', self::AREA_CONFIG . '/devices.xlsx' ),
             'total' => count($devices),
             'connected' => count($connected),
             'disconnected' => $disconnected,

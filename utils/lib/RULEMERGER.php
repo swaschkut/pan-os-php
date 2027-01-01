@@ -1378,6 +1378,8 @@ class RULEMERGER extends UTIL
                 $this->exportcsvFile = $this->projectFolder."/".$this->exportcsvFile;
         }
         $filename = $this->exportcsvFile;
+        if( preg_match( '/\.xlsx$/i', $filename ) )
+            $content = ExportToHtmlHelper::fileContent( $filename, $headers, $lines );
         file_put_contents($filename, $content);
     }
 }
