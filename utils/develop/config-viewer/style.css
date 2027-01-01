@@ -199,6 +199,13 @@ details.help summary { cursor: pointer; font-weight: 600; }
 .vmenu .vsechead { padding-top: 10px; color: var(--rail-muted); }
 .vmenu .ventry:hover { background: var(--rail-hover); }
 .vmenu .ventry.on { background: var(--rail-on); color: var(--rail-strong); }
+/* the sections of a long page, in the bar on the left (js/page-outline.js) */
+.outline .ventry { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.outline .ventry.sub { padding-left: 24px; font-size: 13px; }
+.outline .ventry.sub2 { padding-left: 36px; font-size: 12px; }
+.outline .ventry:not(.sub) { font-weight: 600; margin-top: 4px; }
+main h2, main h3 { scroll-margin-top: 16px; }
+main h2[tabindex]:focus, main h3[tabindex]:focus { outline: none; }
 .vheading { margin: 4px 0 8px; }
 .vmain { min-width: 0; }
 /* the questions of the page (js/dialog.js) */

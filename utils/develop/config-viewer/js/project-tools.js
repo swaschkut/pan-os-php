@@ -110,6 +110,7 @@ function projectTabs(pid, tabs, first) {
         panel.replaceChildren(...t[2].filter(x => x));
     }
     show(state.projectTab[pid] || first || tabs[0][0]);
+    pageOutline(panel);      // the sections of the tab in the bar on the left
     return el('div', { class: 'projecttabs' }, bar, panel);
 }
 

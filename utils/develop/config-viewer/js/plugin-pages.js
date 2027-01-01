@@ -552,6 +552,8 @@ async function showPluginGlobalPage(key, h) {
     const params = {};
     for (const n of meta.params || []) if (h.get(n)) params[n] = h.get(n);
     setPlace(Object.assign({ page: 'plugin', key }, params));
-    main(pluginPageCard(null, key, Object.assign({}, meta, { path: 'plugin-pages/' + key, query: new URLSearchParams(params).toString() })));
+    const card = pluginPageCard(null, key, Object.assign({}, meta, { path: 'plugin-pages/' + key, query: new URLSearchParams(params).toString() }));
+    main(card);
+    pageOutline(card);
 }
 

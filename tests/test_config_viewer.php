@@ -3097,6 +3097,10 @@ $appJs = (string)file_get_contents( $viewer . '/app.js' );
 eq( array( strpos( $appJs, 'function setPlace(' ) !== FALSE, strpos( $appJs, "if (h.get('project'))" ) !== FALSE, strpos( $appJs, "h.get('page') === 'account'" ) !== FALSE,
         strpos( (string)file_get_contents( $viewer . '/js/projects.js' ), 'setPlace(Object.assign({ project: p.pid }' ) !== FALSE, strpos( (string)file_get_contents( $viewer . '/js/project-tools.js' ), 'setPlace({ project: pid, tab: t[0] })' ) !== FALSE ),
     array( TRUE, TRUE, TRUE, TRUE, TRUE ), 'reload: the address keeps project + tab / account / version, the start opens it again' );
+// the sections of a long page in the bar on the left: the tabs of a project and the global pages of plug-ins have them
+eq( array( strpos( (string)file_get_contents( $viewer . '/js/page-outline.js' ), 'function pageOutline(root)' ) !== FALSE, strpos( (string)file_get_contents( $viewer . '/js/project-tools.js' ), 'pageOutline(panel);' ) !== FALSE,
+        strpos( (string)file_get_contents( $viewer . '/js/plugin-pages.js' ), 'pageOutline(card);' ) !== FALSE ),
+    array( TRUE, TRUE, TRUE ), 'long pages: the sections stand in the bar on the left' );
 // list of runs: the cell with the buttons of a run is not cut off (table cells are at most 420px wide and hide what does
 // not fit - with more buttons "Delete", the last one, was not reachable)
 $css = (string)file_get_contents( $viewer . '/style.css' );
