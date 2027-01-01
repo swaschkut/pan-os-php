@@ -640,6 +640,7 @@ UTIL:
 * install.sh deleted (Arch Linux with PHP 8.3 - pan-os-php needs PHP 8.5): use the docker image, on macOS utils/develop/install_script_mac_ventura.sh
 * SECURITY | docker/Dockerfile: without poppler-utils (pdftotext) and the 24 packages it needs (GnuPG, NSS, Cairo ...) - type=panw-data source=licences reads the PDF of the price list with PHP (lib/misc-classes/PdfText.php), no program and no Python module needed.
   Reading a list of 400 pages takes about 10 seconds. test: tests/test_pdf_text.php. Needs a new image
+* type=device devicetype=snippet (also any) actions=exportToExcel / exportToHtml | SCM: the snippets are sorted by type - snippet, snippet (predefined), snippet (readonly) - then by name (before: the order of the API)
 
 BUGFIX:
 * argument git | nothing was committed since the update of git-php in August 2022 - only an empty repository was made. The configuration file before and after the change is committed again

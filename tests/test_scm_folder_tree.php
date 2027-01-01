@@ -85,6 +85,22 @@ eq( array( $f[14]['firewalls'], $f[14]['folder_level'], $f[14]['path'], $f[5]['f
 eq( $column( $rows( 'in=scm.xml devicetype=container ' . escapeshellarg( 'filter=(name regex /East-|West/)' ) ), 'name' ), array( 'East-2 <a> & b', 'East-10', 'West' ), 'with a filter: the same order' );
 $s = $rows( 'in=scm.xml devicetype=any' );
 eq( array( $s[0]['name'], array_slice( $column( $s, 'type' ), -2 ), end( $s )['path'] ), array( 'All', array( 'folder', 'snippet' ), '---' ), 'every kind: the tree first, then the snippets' );
+// snippets: by type, then by name - whatever the order of the API is
+file_put_contents( $dir . '/export/config/02_snippets.json', json_encode( array( 'data' => array( array( 'id' => 's1', 'name' => 'S1' ), array( 'id' => 's2', 'name' => 'Web-Security-Default', 'type' => 'predefined' ),
+    array( 'id' => 's3', 'name' => 'Team-10', 'type' => 'custom' ), array( 'id' => 's4', 'name' => 'x-readonly', 'type' => 'readonly' ), array( 'id' => 's5', 'name' => 'team-2', 'type' => 'custom' ),
+    array( 'id' => 's6', 'name' => 'hip-default', 'type' => 'readonly' ), array( 'id' => 's7', 'name' => 'A-readonly', 'type' => 'readonly' ), array( 'id' => 's8', 'name' => 'alpha', 'type' => 'custom' ) ) ) ) );
+foreach( array( 'snippet', 'any' ) as $kind )
+{
+    $s = array_values( array_filter( $rows( 'in=scm-export://export devicetype=' . $kind ), function( $r ) { return strpos( $r['type'] ?? '', 'snippet' ) === 0; } ) );
+    $types = $column( $s, 'type' );
+    $sorted = $types;
+    sort( $sorted, SORT_STRING );
+    $by = array();
+    foreach( $s as $snippet )
+        $by[$snippet['type']][] = $snippet['name'];
+    eq( array( $types === $sorted, $by['snippet'] ?? null, $by['snippet (readonly)'] ?? null, array_values( array_intersect( $by['snippet (predefined)'] ?? array(), array( 'hip-default', 'Web-Security-Default' ) ) ) ),
+        array( TRUE, array( 'alpha', 'S1', 'team-2', 'Team-10' ), array( 'A-readonly', 'x-readonly' ), array( 'hip-default', 'Web-Security-Default' ) ), 'devicetype=' . $kind . ': snippets by type, then by name' );
+}
 $x = $rows( 'in=scm.xml devicetype=container', 'o.xls' );
 eq( array( $column( $x, 'name' ), count( preg_grep( '/nowrap/', $column( $x, 'html' ) ) ) ), array( $column( $r, 'name' ), 0 ), 'a .xls name: the same rows and names' );
 

@@ -1860,7 +1860,11 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
         $addScm = $scmObjects > 0;
         $addPanorama = $scmObjects == 0 || $scmObjects < count($context->objectList);
 
-        // folders, deployments and firewalls of SCM in the order of the folder tree, then the rest ( snippets, … ) as before
+        // folders, deployments and firewalls of SCM in the order of the folder tree, then the rest: snippets by type and name,
+        // others as before
+        $snippetType = function( Snippet $snippet ) {
+            return 'snippet' . ( $snippet->isPredefined() ? ' (predefined)' : ( SCMCommon::isReadonlySnippet( $snippet ) ? ' (readonly)' : '' ) );
+        };
         $tree = array();
         $objectList = $context->objectList;
         if( $addScm )
@@ -1875,7 +1879,13 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
             foreach( $objectList as $i => $object )
                 $order[$i] = $position[spl_object_id($object)] ?? count($position);
             // ( the ones that are not in the tree have the same number: they keep their order )
-            asort( $order );
+            uksort( $order, function( $a, $b ) use ( $order, $objectList, $snippetType ) {
+                $x = $objectList[$a];
+                $y = $objectList[$b];
+                if( $order[$a] !== $order[$b] || !( $x instanceof Snippet ) || !( $y instanceof Snippet ) )
+                    return $order[$a] <=> $order[$b];
+                return strcmp( $snippetType( $x ), $snippetType( $y ) ) ?: strnatcasecmp( $x->name(), $y->name() ) ?: strcmp( $x->name(), $y->name() );
+            } );
             $objectList = array_map( function( $i ) use ( $objectList ) { return $objectList[$i]; }, array_keys( $order ) );
         }
 
@@ -2212,12 +2222,8 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 {
                     $isScm = in_array( get_class($object), $scmClasses, TRUE );
                     $isSnippet = get_class($object) == "Snippet";
-                    $types = array( 'Container' => 'folder', 'Snippet' => 'snippet', 'DeviceCloud' => 'prisma access', 'DeviceOnPrem' => 'firewall', 'ManagedDevice' => 'managed-device' );
-                    $type = $types[get_class($object)] ?? get_class($object);
-                    if( $isSnippet && $object->isPredefined() )
-                        $type .= ' (predefined)';
-                    elseif( $isSnippet && SCMCommon::isReadonlySnippet( $object ) )
-                        $type .= ' (readonly)';
+                    $types = array( 'Container' => 'folder', 'DeviceCloud' => 'prisma access', 'DeviceOnPrem' => 'firewall', 'ManagedDevice' => 'managed-device' );
+                    $type = $isSnippet ? $snippetType( $object ) : ( $types[get_class($object)] ?? get_class($object) );
                     $lines .= $context->encloseFunction( $type );
 
                     $parent = $isScm && !$isSnippet ? ( $object->parentContainer ?? null ) : null;
@@ -2316,7 +2322,7 @@ DeviceCallContext::$supportedActions['exportToExcel'] = array(
                 'choices' => array('WhereUsed', 'UsedInLocation'),
                 'help' =>
                     "Panorama, device groups: the rows are in the order of the device group tree, by name, the names indented; the first row is 'shared' (not with a filter). At the end parent, dg_level (top device group = 1, the one below it 2, …; shared: ---; the filter level counts shared as 1, so it is one higher) and path.\n" .
-                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up.\n" .
+                    "SCM / Prisma Access (devicetype=container / snippet / devicecloud / deviceonprem): columns of their own instead of the Panorama ones: display_name (the name Strata Cloud Manager shows: Global for All, All Firewalls for ngfw-shared, GlobalProtect for Mobile Users, the host name of a firewall; name stays the name of the API, for filters and commands), type, parent, snippets, attached to, reached_devices (the firewalls / Prisma Access deployments that get the configuration; a deployment that is not set up is left out; it is marked '(not known)' when the configuration does not say it), reached_devices_resolved (the same lines with the host name of a firewall and the name SCM shows for a deployment: GlobalProtect for Mobile Users) and reached_devices_count; at the end folder_level (ngfw-shared = 0, a folder in it 1, …), firewalls (host name and serial number of the firewalls directly in the folder), firewalls_model and firewalls_software_version (line for line; '---': not known) and path. The rows are in the order of the folder tree as Strata Cloud Manager shows it (Prisma Access first, the firewalls of a folder by host name, folders by name), the names indented; devicetype=container,devicecloud,deviceonprem shows the deployments and firewalls below their folder, 'filter=!(folder is.not.deployed)' leaves out the deployments that are not set up. Snippets are sorted by type ( snippet, snippet (predefined), snippet (readonly) ), then by name.\n" .
                     "pipe(|) separated list of additional field to include in the report. The following is available:\n" .
                     "  - WhereUsed : list places where object is used (rules, groups ...)\n" .
                     "  - UsedInLocation : list locations (vsys,dg,shared) where object is used\n")
