@@ -26,6 +26,7 @@ class StandInProfiles
 {
     public $url_api = 'https://api.example.test';
     public $parallelRequests = 0;
+    public static $subQueries = array();
     const FOLDERS = array(
         array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container' ),
         array( 'id' => 'f2', 'name' => 'ngfw-shared', 'parent' => 'All', 'type' => 'container' ),
@@ -69,6 +70,15 @@ class StandInProfiles
             $owner = array( 'MID' => 'MID', 'LEAF-1' => 'LEAF-1', 'LEAF-2' => 'LEAF-2', '001' => 'LEAF-1' )[$a] ?? null;
             return $this->answer( $owner === null ? array() : array( array( 'id' => 'svc-' . $owner, 'name' => 'svc' ) + ( $a === '001' ? array() : array( 'folder' => $owner ) ) ), $limit );
         }
+        // subinterfaces: not for a firewall
+        if( basename( $path ) === 'layer3-subinterfaces' )
+        {
+            $a = $q['folder'] ?? $q['device'] ?? '';
+            self::$subQueries[] = $a;
+            if( $a === '001' )
+                return array( 'http_code' => 400, 'data' => null, 'total' => null, 'is_list' => FALSE, 'raw' => null, 'errors' => array( array( 'code' => 'CH_0001', 'message' => 'ethernet-interface param missing' ) ) );
+            return $this->answer( in_array( $a, array( 'MID', 'LEAF-1', 'LEAF-2' ), TRUE ) ? array( array( 'id' => 'sub1', 'name' => '$eth-lan.10', 'folder' => 'MID', 'vlan_tag' => '10' ) ) : array(), $limit );
+        }
         if( !in_array( basename( $path ), SCMInheritedObjects::TYPES, TRUE ) )
             return $this->answer( array(), $limit );
         return $this->answer( self::seen( $q['folder'] ?? $q['snippet'] ?? $q['device'] ?? '', ( $q['folder'] ?? $q['device'] ?? '' ) === '001' ), $limit );
@@ -99,7 +109,7 @@ foreach( array( 'leaf', 'all' ) as $mode )
     $dir = $base . '/' . $mode;
     @mkdir( $dir, 0700, TRUE );
     $e = new SCMPrismaAccessExport( new StandInProfiles(), '1234567890', $dir, null, array( SCMPrismaAccessExport::AREA_CONFIG ) );
-    $e->configOptions = array( 'types' => array_merge( array( 'services' ), SCMInheritedObjects::TYPES ), 'devices' => TRUE, 'mode' => $mode, 'internal' => FALSE, 'parallel' => 1 ) + $e->configOptions;
+    $e->configOptions = array( 'types' => array_merge( array( 'services', 'layer3-subinterfaces' ), SCMInheritedObjects::TYPES ), 'devices' => TRUE, 'mode' => $mode, 'internal' => FALSE, 'parallel' => 1 ) + $e->configOptions;
     $e->prepareDirectory( '20261219-000000' );
     ob_start();
     $e->exportConfig();
@@ -107,6 +117,11 @@ foreach( array( 'leaf', 'all' ) as $mode )
     ob_end_clean();
     $eq( array( $own( $dir ), $own( $dir, 'ipsec-crypto-profiles' ) ), array( $want, $want ), 'export, config-mode=' . $mode . ': every profile once, where it is defined; the same name with another id stays' );
     $eq( $own( $dir, 'services' ), array( 'LEAF-1' => array( 'svc' ), 'LEAF-2' => array( 'svc' ), 'MID' => array( 'svc' ) ), 'config-mode=' . $mode . ': an object of a folder in between, hidden by the same name in every folder below, is there; the firewall has none' );
+    $errors = 0;
+    foreach( glob( $dir . '/config/folders/*/*.json' ) as $f )
+        $errors += ( json_decode( (string)file_get_contents( $f ), TRUE )['status'] ?? '' ) === 'ok' ? 0 : 1;
+    $eq( array( in_array( '001', StandInProfiles::$subQueries, TRUE ), $own( $dir, 'layer3-subinterfaces' ), $errors ), array( FALSE, array( 'MID' => array( '$eth-lan.10' ) ), 0 ),
+        'config-mode=' . $mode . ': subinterfaces are asked for folders and snippets, not for a firewall (SCM has no answer there) - no error' );
 }
 
 // ---- an older export: a copy per folder and firewall, the folders in between empty as its count check left them

@@ -655,6 +655,8 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* SCM | type=scm-export config-devices: the layer2 / layer3 subinterfaces are not asked for each firewall any more - SCM answers every such request with an error ("ethernet-interface param missing"). They come from the folders, and for a firewall with its ethernet interfaces
+  test: tests/test_scm_inherited_objects.php
 * SCM | every type of object: what is defined in a folder above is only inherited below it. The answer of SCM for a firewall repeats the IKE gateways, IPsec tunnels and interfaces of its folders without their owner - they were written as objects of each firewall. Overrides (other values, e.g. variables) stay with the firewall. type=scm-export, scm-export-xml, in=scm-export://, in=scm-api://, compare / sync of exports, also for exports made before
   test: tests/test_scm_inherited_objects.php
 * SCM | type=scm-export config-devices: an object of a folder in between whose name is used again below it could be missing when the firewalls were exported too

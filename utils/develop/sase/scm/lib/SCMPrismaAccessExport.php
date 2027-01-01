@@ -4637,12 +4637,21 @@ class SCMPrismaAccessExport
     public $warnings = array();
 
     /**
+     * types SCM does not list for a firewall ("ethernet-interface param missing", HTTP 400 for every firewall - the published
+     * API description names the parameter "device" nevertheless): only folders and snippets are asked. The subinterfaces of a
+     * firewall are in the answer for its ethernet / aggregate interfaces (layer2 / layer3, "units").
+     */
+    const CONFIG_NOT_FOR_DEVICES = array( 'layer2-subinterfaces', 'layer3-subinterfaces' );
+
+    /**
      * Prisma Access folders: network / identity / device types are exported by the PA areas
      */
     public static function configTypeEligible( $container, $type )
     {
         if( $container['kind'] == 'folder' && in_array($container['name'], self::PA_FOLDERS, TRUE)
             && in_array($type['group'], array('network', 'identity', 'device'), TRUE) )
+            return false;
+        if( !empty($container['device']) && in_array($type['name'], self::CONFIG_NOT_FOR_DEVICES, TRUE) )
             return false;
         return true;
     }
