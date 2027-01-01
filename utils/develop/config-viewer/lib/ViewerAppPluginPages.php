@@ -233,9 +233,52 @@ trait ViewerAppPluginPages
         return array( 'message' => is_array( $r ) && is_scalar( $r['message'] ?? null ) ? mb_substr( (string)$r['message'], 0, 500 ) : 'done' );
     }
 
+    /** GET …/blocks/<matrix>/export?format=html: the overview of a matrix as a file to review (ViewerMatrixReport) */
+    private function pluginMatrixExport( array $user, string $pid, string $key, array $pg, array $b, array $q ): array
+    {
+        $p = $this->projectGet( $user, $pid, 'read' );
+        self::needUnlimited( $p, 'pages of plug-ins' );
+        self::pageForProject( $p, $pg );
+        if( ( $q['format'] ?? null ) !== 'html' )
+            throw new ViewerException( 'format: html', 400 );
+        $saved = array_map( function( $s ) { return $s['values']; }, $this->pluginPageStored( $p, $key, $pg ) );
+        $r = array();
+        $m = $this->matrixBlockPublic( $p, $b, new ViewerPluginPage( $saved, $this->pluginReader( $p, $pg, $saved ) ), $r );
+        if( $m['error'] !== null )
+            throw new ViewerException( $m['error'], 500 );
+        if( !$m['report'] )
+            throw new ViewerException( 'not found: nothing to export (yet)', 404 );
+        // what the plug-in says: text only
+        $txt = function( $v, int $max ) { return is_scalar( $v ) ? mb_strcut( preg_replace( '/[\x00-\x1f]/', ' ', (string)$v ), 0, $max, 'UTF-8' ) : ''; };
+        $rep = array( 'title' => $txt( $r['title'] ?? $pg['title'], 120 ), 'release' => $txt( $r['release'] ?? '', 120 ), 'facts' => array(), 'sections' => array() );
+        foreach( array_slice( (array)( $r['facts'] ?? array() ), 0, 30, TRUE ) as $k => $v )
+            if( $txt( $v, 2000 ) !== '' )
+                $rep['facts'][] = array( $txt( $k, 80 ), $txt( $v, 2000 ) );
+        foreach( array_slice( (array)( $r['sections'] ?? array() ), 0, 20 ) as $s )
+            if( is_array( $s ) && count( (array)( $s['rows'] ?? array() ) ) )
+            {
+                $cols = array_map( function( $c ) use ( $txt ) { return $txt( $c, 80 ); }, array_values( (array)( $s['columns'] ?? array() ) ) );
+                $rows = array();
+                foreach( array_slice( (array)$s['rows'], 0, 5000 ) as $x )
+                    $rows[] = array( 'state' => in_array( $x['state'] ?? 'none', self::MATRIX_STATES, TRUE ) ? $x['state'] ?? 'none' : 'none',
+                        'cells' => array_map( function( $i ) use ( $x, $txt ) { return $txt( $x['cells'][$i] ?? '', 1000 ); }, array_keys( $cols ) ) );
+                $rep['sections'][] = array( 'title' => $txt( $s['title'] ?? '', 200 ), 'text' => $txt( $s['text'] ?? '', 1000 ), 'columns' => $cols, 'rows' => $rows );
+            }
+        $at = time();
+        $file = trim( preg_replace( '/[^A-Za-z0-9.]+/', '-', strtolower( $rep['title'] . '-' . $rep['release'] ) ), '-.' ) . '-' . date( 'Y-m-d', $at );
+        return array( 'type' => ViewerPlugins::REPORT_FORMATS['html'], 'name' => $file . '.html', 'body' => ViewerMatrixReport::html( $m, $rep,
+            array( 'project' => $p['name'], 'by' => $user['name'], 'at' => $at, 'version' => PH::frameworkVersion(), 'file' => $file ) ) );
+    }
+
     /** GET …/blocks/<report>/export?format=html|csv|json: the report as a file - type, name, body */
     public function pluginReportExport( array $user, ?string $pid, $key, $block, array $q ): array
     {
+        if( $pid !== null )
+        {
+            $pg = $this->pluginPage( $key );
+            if( is_string( $block ) && ( $pg['blocks'][$block]['kind'] ?? null ) === 'matrix' )
+                return $this->pluginMatrixExport( $user, $pid, $key, $pg, $pg['blocks'][$block], $q );
+        }
         list( $p, $pg, $b, $view, $params ) = $this->pluginReportBlock( $user, $pid, $key, $block, $q );
         $format = is_string( $q['format'] ?? null ) ? $q['format'] : '';
         if( !in_array( $format, $b['formats'], TRUE ) )
@@ -466,6 +509,8 @@ trait ViewerAppPluginPages
 
     /** lines of one detail of a matrix row the page gets */
     const MATRIX_DETAIL_LINES = 100;
+    /** … the report file gets */
+    const MATRIX_REPORT_LINES = 5000;
     /** states of a cell of a matrix block */
     const MATRIX_STATES = array( 'none', 'ok', 'warn', 'fail', 'running', 'old' );
 
@@ -473,9 +518,12 @@ trait ViewerAppPluginPages
      * a matrix block for the page, from cells() of the plug-in: columns, rows (key, label, sub, at), cells (state, text,
      * title, at, run, files, compare) - checked: plain text, runs of this project, plain file names, a time as a number
      */
-    private function matrixBlockPublic( array $p, array $b, ViewerPluginPage $view ): array
+    private function matrixBlockPublic( array $p, array $b, ViewerPluginPage $view, ?array &$report = null ): array
     {
-        $out = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => $b['title'], 'text' => $b['text'], 'note' => null, 'columns' => array(), 'rows' => array(), 'actions' => array(), 'overview' => null, 'error' => null );
+        // $report: an array = the matrix for the report file - more lines of a row, and what the plug-in says for the report
+        $full = $report !== null;
+        $maxLines = $full ? self::MATRIX_REPORT_LINES : self::MATRIX_DETAIL_LINES;
+        $out = array( 'name' => $b['name'], 'kind' => 'matrix', 'title' => $b['title'], 'text' => $b['text'], 'note' => null, 'columns' => array(), 'rows' => array(), 'actions' => array(), 'overview' => null, 'report' => FALSE, 'error' => null );
         try
         {
             $m = ( $b['cells'] )( $view );
@@ -507,17 +555,21 @@ trait ViewerAppPluginPages
                 $out['overview'] = array( 'result' => $m['overview']['result'], 'rows' => $txt( $m['overview']['rows'] ?? '', 40 ), 'labels' => array() );
                 foreach( array( 'ok' => 'ok', 'warn' => 'changed', 'fail' => 'failed', 'running' => 'running', 'none' => 'open' ) as $st => $word )
                     $out['overview']['labels'][$st] = $txt( $m['overview']['labels'][$st] ?? $word, 30 );
+                // report: the overview as a file to download (ViewerMatrixReport)
+                $out['report'] = is_array( $m['report'] ?? null ) && count( (array)( $m['rows'] ?? array() ) ) > 0;
+                if( $full && $out['report'] )
+                    $report = $m['report'];
             }
             foreach( (array)( $m['rows'] ?? array() ) as $r )
             {
                 $row = array( 'key' => $key( $r['key'] ?? null ), 'label' => $txt( $r['label'] ?? $r['key'], 200 ), 'sub' => $txt( $r['sub'] ?? '', 300 ), 'at' => $at( $r['at'] ?? null ), 'cells' => array(), 'details' => array() );
                 // what an opened row says: title, state, text, lines
-                foreach( $out['overview'] === null ? array() : array_slice( (array)( $r['details'] ?? array() ), 0, 40 ) as $d )
+                foreach( $out['overview'] === null ? array() : array_slice( (array)( $r['details'] ?? array() ), 0, $full ? 400 : 40 ) as $d )
                     if( is_array( $d ) )
                     {
                         $lines = array_values( array_filter( (array)( $d['lines'] ?? array() ), 'is_scalar' ) );
                         $row['details'][] = array( 'title' => $txt( $d['title'] ?? '', 200 ), 'text' => $txt( $d['text'] ?? '', 1000 ), 'state' => in_array( $d['state'] ?? 'none', self::MATRIX_STATES, TRUE ) ? $d['state'] ?? 'none' : 'none',
-                            'lines' => array_map( function( $l ) use ( $txt ) { return $txt( $l, 500 ); }, array_slice( $lines, 0, self::MATRIX_DETAIL_LINES ) ), 'more' => max( 0, count( $lines ) - self::MATRIX_DETAIL_LINES ) );
+                            'lines' => array_map( function( $l ) use ( $txt ) { return $txt( $l, 500 ); }, array_slice( $lines, 0, $maxLines ) ), 'more' => max( 0, count( $lines ) - $maxLines ) );
                     }
                 foreach( $cols as $ck )
                 {
@@ -551,7 +603,7 @@ trait ViewerAppPluginPages
         }
         catch( Throwable $e )
         {
-            $out['columns'] = array(); $out['rows'] = array(); $out['actions'] = array(); $out['overview'] = null;
+            $out['columns'] = array(); $out['rows'] = array(); $out['actions'] = array(); $out['overview'] = null; $out['report'] = FALSE;
             $out['error'] = 'cells of the plug-in: ' . substr( $e->getMessage(), 0, 300 );
         }
         return $out;

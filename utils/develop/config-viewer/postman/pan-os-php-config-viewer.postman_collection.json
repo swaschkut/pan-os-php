@@ -3107,6 +3107,36 @@
           "response": []
         },
         {
+          "name": "page: a matrix / report as a file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/export?format=html",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "html"
+                }
+              ]
+            },
+            "description": "A matrix with an overview: html, one file to review. A report block: html, csv, json as it offers them."
+          },
+          "response": []
+        },
+        {
           "name": "page: my settings templates",
           "request": {
             "method": "GET",

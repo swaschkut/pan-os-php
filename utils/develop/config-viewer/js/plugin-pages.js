@@ -483,7 +483,7 @@ function pluginMatrixBlock(base, key, b, reload) {
         } }));
     const note = pluginMatrixNotes[id];
     delete pluginMatrixNotes[id];
-    const view = b.overview && b.rows.length ? pluginMatrixOverview(id, b, { start, links, text, sub, cell }) : null;
+    const view = b.overview && b.rows.length ? pluginMatrixOverview(id, b, { start, links, text, sub, cell, report: 'api.php/' + base + '/pages/' + key + '/blocks/' + b.name + '/export?format=html' }) : null;
     const node = el('div', { class: 'pblock' }, el('h3', { text: b.title }),
         b.text ? (view ? el('details', { class: 'phelp' }, el('summary', { text: 'How to read this' }), el('p', { class: 'muted', text: b.text })) : el('p', { class: 'muted', text: b.text })) : null,
         b.error ? el('div', { class: 'fielderror', text: b.error }) : null,
@@ -547,7 +547,9 @@ function pluginMatrixOverview(id, b, o) {
     };
     draw();
     const all = el('button', { type: 'button', class: 'small', text: 'open / close all', onclick: () => { const any = view.open.size > 0; view.open.clear(); if (!any) b.rows.forEach(r => view.open.add(r.key)); draw(); } });
-    return { head: el('div', { class: 'row mxhead' }, tiles, all),
+    // every row in one file: to open without the viewer, with check marks for the review
+    const report = b.report ? el('a', { class: 'button', href: o.report, download: '', title: 'all of it as one HTML file to review: sections to open, check marks and remarks that are saved in a copy of the file', text: 'Download report' }) : null;
+    return { head: el('div', { class: 'row mxhead' }, tiles, all, report),
         table: el('div', { class: 'tablewrap mxwrap' }, el('table', { class: 'plain mxtable' }, el('thead', {}, el('tr', {}, el('th', { text: b.columns[ri].label, title: b.columns[ri].title || null }), el('th', { class: 'mxname', text: b.overview.rows }),
             others.map(([c, i]) => { const n = b.rows.filter(r => r.cells[i].state === 'ok').length; return el('th', { title: c.title || null }, c.label, el('div', { class: 'mxsum', text: n + ' of ' + b.rows.length + ' ok' })); }))), body)) };
 }

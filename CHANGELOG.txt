@@ -649,6 +649,8 @@ UTIL:
   test: tests/test_config_viewer.php
 * config viewer | plug-in pages: templates of the settings of a form, per user ("My templates", first: release validation) - save the settings with their playbook / BP JSON, load them in another project, export them as a file and import it as another user or in another installation
   test: tests/test_config_viewer.php
+* config viewer | plug-in pages: the overview of a matrix as one HTML file ("Download report", first: release validation) - date, release, counts, table and a section to open per configuration; with check boxes and remarks for the review, "Save reviewed report" writes a copy of the file with the marks
+  test: tests/test_config_viewer.php
 
 BUGFIX:
 * type=device actions=exportToExcel / exportToHtml | SCM folders, Panorama device groups: a name is indented below the rows that are in the list only - a list of firewalls (devicetype=deviceonprem) is not indented any more. test: tests/test_scm_folder_tree.php

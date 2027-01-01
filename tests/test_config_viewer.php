@@ -104,7 +104,9 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
             return array( 'columns' => array( array( 'key' => 'a' ), array( 'key' => 'res' ) ),
                 'rows' => array( array( 'key' => 'r1', 'details' => array( array( 'title' => 'a', 'state' => 'bad', 'text' => "x\ny", 'lines' => array_merge( range( 1, 101 ), array( array( 'no' ) ) ) ), 'no' ) ) ),
                 'cells' => array( 'r1' => array( 'a' => array( 'state' => 'ok', 'text' => 'done', 'short' => '' ), 'res' => array( 'state' => 'warn', 'text' => 'differs' ) ) ),
-                'overview' => array( 'result' => 'res', 'rows' => 'file', 'labels' => array( 'warn' => 'differs', 'other' => 'x' ) ) );
+                'overview' => array( 'result' => 'res', 'rows' => 'file', 'labels' => array( 'warn' => 'differs', 'other' => 'x' ) ),
+                'report' => array( 'title' => 'Check <i>', 'release' => '9.9', 'facts' => array( 'Playbook' => 'a.json', 'none' => '', 'bad' => array() ),
+                    'sections' => array( array( 'title' => 'Changes', 'columns' => array( 'x', 'y' ), 'rows' => array( array( 'state' => 'warn', 'cells' => array( '<script>alert(1)</script>' ) ) ) ), array( 'title' => 'empty', 'rows' => array() ) ) ) );
         } ),
         array( 'name' => 'grid', 'kind' => 'matrix', 'title' => 'Runs', 'cells' => function( ViewerPluginPage $page ) {
             $s = $page->values( 'settings' );
@@ -2794,6 +2796,16 @@ eq( array( $ov['overview'] ?? null, count( $od ), $od[0]['state'] ?? null, $od[0
         array_key_exists( 'overview', $grid ) ? $grid['overview'] : 'missing', $blk['settings']['folded'] ?? null ),
     array( array( 'result' => 'res', 'rows' => 'file', 'labels' => array( 'ok' => 'ok', 'warn' => 'differs', 'fail' => 'failed', 'running' => 'running', 'none' => 'open' ) ), 1, 'none', 'x y', 100, 1, '', 'none', null, FALSE ),
     'plug-in matrix as an overview: the column of the result, the words of the states, the details of a row (plain text, at most 100 lines), a short word per cell; without "overview": as before' );
+// … as a file to review: every line, all text escaped, only its own script (by its hash), no address of another site
+$rpx = $alice->call( 'GET', $MX . '/blocks/over/export?format=html' );
+$rph = (string)( is_string( $rpx[1] ) ? $rpx[1] : '' );
+$rps = preg_match( '#<script>(.*)</script></body>#s', $rph, $mm ) ? $mm[1] : '';
+eq( array( status( $rpx ), (bool)preg_grep( '#^Content-Disposition: attachment; filename="check-i-9\.9-\d{4}-\d\d-\d\d\.html"#i', $alice->headers ), strpos( $rph, '<h1>Check &lt;i&gt; - 9.9</h1>' ) !== FALSE,
+        substr_count( $rph, 'class="done"' ), strpos( $rph, '<li>101</li>' ) !== FALSE, strpos( $rph, '&lt;script&gt;alert(1)' ) !== FALSE, substr_count( $rph, '<script' ), strpos( $rph, "'sha256-" . base64_encode( hash( 'sha256', $rps, TRUE ) ) . "'" ) !== FALSE,
+        preg_match( '#(src|href)="(?!\#)|url\(#', $rph ), strpos( $rph, '>empty<' ), $ov['report'] ?? null, $grid['report'] ?? null, isset( $ov['sections'] ) ),
+    array( 200, TRUE, TRUE, 2, TRUE, TRUE, 1, TRUE, 0, FALSE, TRUE, FALSE, FALSE ), 'plug-in matrix: the report file - heading, every line, escaped, only its own script' );
+eq( array( status( $alice->call( 'GET', $MX . '/blocks/over/export?format=csv' ) ), status( $alice->call( 'GET', $MX . '/blocks/grid/export?format=html' ) ), status( $carol->call( 'GET', $MX . '/blocks/over/export?format=html' ) ) ),
+    array( 400, 404, 404 ), 'the report file: html only, only for a matrix that has one, not for another user' );
 $rowOf = array_column( $grid['rows'] ?? array(), null, 'key' );
 $c0 = $rowOf[basename( $PBC )]['cells'] ?? array();
 $c1 = $rowOf[$more]['cells'] ?? array();

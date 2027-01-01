@@ -42,6 +42,7 @@ require_once dirname(__FILE__) . '/ViewerAppScmTab.php';
 require_once dirname(__FILE__) . '/ViewerAppWorker.php';
 require_once dirname(__FILE__) . '/ViewerAppPluginPages.php';
 require_once dirname(__FILE__) . '/ViewerAppPresets.php';
+require_once dirname(__FILE__) . '/ViewerMatrixReport.php';
 require_once dirname(__FILE__) . '/ViewerAppJobs.php';
 require_once dirname(__FILE__) . '/ViewerAppKeys.php';
 require_once dirname(__FILE__) . '/ViewerAppContentData.php';

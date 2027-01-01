@@ -834,6 +834,14 @@ something to start. A click on a row opens it: every cell in full with its time 
 each). A row with a failed cell counts as failed. A **form block** with `'folded' => TRUE` is folded once it is saved
 (settings that are set once).
 
+**A matrix as a report file.** With an overview, cells() can return `report` - `array( 'title' => '…', 'release' => '…',
+'facts' => array( 'label' => 'text' ), 'sections' => array( array( 'title', 'text', 'columns' => array( '…' ), 'rows' =>
+array( array( 'state' => 'warn', 'cells' => array( … ) ) ) ) ) )` (text only): the page offers "Download report", `GET
+…/pages/<plugin>-<page>/blocks/<matrix>/export?format=html`. One HTML file (`lib/ViewerMatrixReport.php`) that works
+without the viewer and loads nothing: date, release, counts, table, one section per row (up to 5000 lines per detail), the
+tables of the plug-in. For a review it has check boxes, remarks and "Save reviewed report", which writes a copy of the
+file with the marks.
+
 **Settings templates of a form, per user.** A form block with `'presets' => TRUE` offers "My templates": the saved values
 of the form with the content of their project files (fields `file`: playbook, BP JSON; more files with `'presetFiles' =>
 function( array $values, ViewerPluginPage $page ) { return array( '<fid>', … ); }`) - to be used in any project of this
