@@ -3107,6 +3107,178 @@
           "response": []
         },
         {
+          "name": "page: my settings templates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/presets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "presets"
+              ]
+            },
+            "description": "The templates of the logged-in user for this form. Login only, no API token."
+          },
+          "response": []
+        },
+        {
+          "name": "page: save the settings as a template",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/presets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "presets"
+              ]
+            },
+            "description": "The saved values of the form with their files. Login only.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"my settings\",\n  \"replace\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "page: import a settings template",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/presets/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "presets",
+                "import"
+              ]
+            },
+            "description": "An exported template (multipart, `file`). Login only.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "page: export a settings template",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/presets/{{sid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "presets",
+                "{{sid}}"
+              ]
+            },
+            "description": "The template as a file for another user / installation. Login only."
+          },
+          "response": []
+        },
+        {
+          "name": "page: load a settings template",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/presets/{{sid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "presets",
+                "{{sid}}"
+              ]
+            },
+            "description": "The template becomes the settings of this project. Answer: `added` (project files), `images` (left out). Login only."
+          },
+          "response": []
+        },
+        {
+          "name": "page: delete a settings template",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{pid}}/pages/{{page}}/blocks/{{block}}/presets/{{sid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "projects",
+                "{{pid}}",
+                "pages",
+                "{{page}}",
+                "blocks",
+                "{{block}}",
+                "presets",
+                "{{sid}}"
+              ]
+            },
+            "description": "Login only."
+          },
+          "response": []
+        },
+        {
           "name": "SCM egress IP lists",
           "request": {
             "method": "GET",

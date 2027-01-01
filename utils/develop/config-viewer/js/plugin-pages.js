@@ -42,7 +42,7 @@ function pluginFormBlock(base, key, b, canWrite, reload) {
     });
     const formErr = el('div', { class: 'fielderror' });
     const valueOf = f => inputs[f.name].valueOf2();
-    const save = () => run(async () => {
+    const store = async () => {
         Object.values(errs).forEach(e => e.textContent = ''); formErr.textContent = '';
         const values = {}; b.fields.forEach(f => { values[f.name] = valueOf(f); });
         try {
@@ -51,16 +51,74 @@ function pluginFormBlock(base, key, b, canWrite, reload) {
             if (e.fields) { Object.entries(e.fields).forEach(([k, m]) => { (errs[k] || formErr).textContent = m; }); throw new Error(b.title + ': ' + e.message); }
             throw e;
         }
-        message(b.title + ': saved'); reload();
-    });
+    };
+    const save = () => run(async () => { await store(); message(b.title + ': saved'); reload(); });
     const title = el('h3', { text: b.title });
+    const presets = base + '/pages/' + key + '/blocks/' + b.name + '/presets', noted = presets in pluginPresetNotes;
     const parts = [b.text ? el('p', { class: 'muted', text: b.text }) : null,
         b.error ? el('div', { class: 'fielderror', text: b.error }) : null,
+        b.presets ? pluginPresets(presets, canWrite, stored, store, reload) : null,
         el('div', { class: 'pfields' }, rows), formErr,
         el('div', { class: 'row' }, canWrite ? el('button', { class: 'primary', type: 'button', text: 'Save', onclick: save }) : null,
             el('span', { class: 'muted', text: stored ? 'saved by ' + (b.saved_by || '?') + ', ' + fmtTime(b.saved_at) : 'not saved yet - the values shown are the defaults of the plug-in' }))];
     // settings that are set once: folded as soon as they are saved
-    return b.folded && stored && !b.error ? el('details', { class: 'pblock pfold' }, el('summary', {}, title), ...parts) : el('div', { class: 'pblock' }, title, ...parts);
+    return b.folded && stored && !b.error ? el('details', { class: 'pblock pfold', open: noted }, el('summary', {}, title), ...parts) : el('div', { class: 'pblock' }, title, ...parts);
+}
+
+// templates of the settings of a form, of this user: for every project with this page; exported as a file for another user
+// what the last click did, shown once after the page is drawn again: address => text
+const pluginPresetNotes = {};
+function pluginPresets(url, canWrite, stored, store, reload) {
+    const pick = el('select'), file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'exported template' });
+    let list = [];
+    const chosen = () => list.find(x => x.sid === pick.value);
+    const button = (text, title, onclick, cls) => el('button', { type: 'button', class: cls || null, text, title, onclick: () => run(onclick) });
+    const load = button('Load', 'the settings of this project become the ones of the template', async () => {
+        const t = chosen();
+        if (stored && !(await ask('Load "' + t.name + '"? The settings of this project are replaced.', { ok: 'Load' }))) return;
+        const r = await api('POST', url + '/' + t.sid);
+        pluginPresetNotes[url] = ('"' + t.name + '" loaded' + (r.added.length ? ' - added to the project files: ' + r.added.join(', ') : '')
+            + (r.images.length ? ' - left out, no image of this installation: ' + r.images.join(', ') : ''));
+        reload();
+    });
+    const out = button('Export', 'the template as a file, for another user or another installation', async () => {
+        const t = chosen();
+        if (t.files.length && !(await ask('Export "' + t.name + '"? The file holds the content of: ' + t.files.join(', ') + '. Share it only with someone who may have them.', { ok: 'Export' }))) return;
+        const a = el('a', { href: 'api.php/' + url + '/' + t.sid, download: '' });
+        document.body.append(a); a.click(); a.remove();
+    });
+    const del = button('Delete', 'delete this template of mine', async () => {
+        const t = chosen();
+        if (await ask('Delete the template "' + t.name + '"?')) { await api('DELETE', url + '/' + t.sid); await show(); }
+    }, 'danger');
+    const show = async sid => {
+        list = (await api('GET', url)).presets;
+        pick.replaceChildren(...(list.length ? list.map(t => el('option', { value: t.sid, text: t.name })) : [el('option', { value: '', text: '- none yet -' })]));
+        if (sid) pick.value = sid;
+        pick.disabled = out.disabled = del.disabled = !list.length;
+        load.disabled = !list.length || !canWrite;
+    };
+    const add = button('Save as template', canWrite ? 'saves the settings and keeps them with their files for my other projects' : 'the saved settings with their files, for my own projects', async () => {
+        const name = ((await askText('Name of the template', '')) || '').trim();
+        if (name === '') return;
+        const replace = list.some(t => t.name === name);
+        if (replace && !(await ask('Replace the template "' + name + '"?', { ok: 'Replace' }))) return;
+        if (canWrite) await store();
+        const r = await api('POST', url, { name, replace });
+        if (!canWrite) { message('template "' + r.name + '" saved'); await show(r.sid); return; }
+        pluginPresetNotes[url] = 'template "' + r.name + '" saved'; reload();
+    });
+    file.addEventListener('change', () => run(async () => {
+        if (!file.files.length) return;
+        const fd = new FormData(); fd.append('file', file.files[0]); file.value = '';
+        const r = await api('POST', url + '/import', fd);
+        message('template "' + r.name + '" imported');
+        await show(r.sid);
+    }));
+    run(() => show());
+    const note = pluginPresetNotes[url];
+    delete pluginPresetNotes[url];
+    return el('div', {}, note ? el('p', { class: 'notice', text: note }) : null, el('div', { class: 'row ppresets' }, field('My templates', pick), load, out, del, add, button('Import', 'a template another user exported', async () => file.click()), file));
 }
 
 // an input for a value of a field (form) or a cell (table); list: one entry per line (form) / separated by , (table)

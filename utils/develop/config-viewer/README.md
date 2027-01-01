@@ -834,6 +834,16 @@ something to start. A click on a row opens it: every cell in full with its time 
 each). A row with a failed cell counts as failed. A **form block** with `'folded' => TRUE` is folded once it is saved
 (settings that are set once).
 
+**Settings templates of a form, per user.** A form block with `'presets' => TRUE` offers "My templates": the saved values
+of the form with the content of their project files (fields `file`: playbook, BP JSON; more files with `'presetFiles' =>
+function( array $values, ViewerPluginPage $page ) { return array( '<fid>', … ); }`) - to be used in any project of this
+user with the same page. Load: a file the project has (kind, name, content) is used, another one is added to the project
+files (checked as an upload); images the installation does not have are left out and named; then every check of the
+form. Export / import: one JSON file, for another user or another installation. A template is personal (deleted with the
+user, no API token); at most 50 per form, 200 files and 8 MB each. Routes below `…/pages/<plugin>-<page>/blocks/<form>/`:
+`presets` GET, POST `{name, replace}`; `presets/import` POST (multipart, `file`); `presets/<sid>` GET (the file), POST
+(load), DELETE.
+
 **Starting runs from a matrix.** A cell can have `action` - `array( 'label' => 'start', 'run' => array( 'type' =>
 'playbook', 'cid' => '<cid>', 'values' => array( … ) ) )` - and cells() can return `actions` for the block -
 `array( array( 'name' => 'missing', 'label' => 'Generate what is missing', 'title' => '…', 'runs' => array( <run>, … ) ) )`.

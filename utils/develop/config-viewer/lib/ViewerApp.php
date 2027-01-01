@@ -41,6 +41,7 @@ require_once dirname(__FILE__) . '/ViewerGit.php';
 require_once dirname(__FILE__) . '/ViewerAppScmTab.php';
 require_once dirname(__FILE__) . '/ViewerAppWorker.php';
 require_once dirname(__FILE__) . '/ViewerAppPluginPages.php';
+require_once dirname(__FILE__) . '/ViewerAppPresets.php';
 require_once dirname(__FILE__) . '/ViewerAppJobs.php';
 require_once dirname(__FILE__) . '/ViewerAppKeys.php';
 require_once dirname(__FILE__) . '/ViewerAppContentData.php';
@@ -104,6 +105,7 @@ class ViewerApp
     use ViewerAppScmTab;
     use ViewerAppWorker;
     use ViewerAppPluginPages;
+    use ViewerAppPresets;
     use ViewerAppJobs;
     use ViewerAppKeys;
     use ViewerAppContentData;
@@ -381,6 +383,10 @@ class ViewerApp
         $this->db->exec( 'CREATE TABLE IF NOT EXISTS user_keys (id INTEGER PRIMARY KEY, kid TEXT NOT NULL UNIQUE,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, target TEXT NOT NULL, label TEXT NOT NULL,
             secret TEXT NOT NULL, hint TEXT NOT NULL, created INTEGER NOT NULL, last_used INTEGER, UNIQUE (user_id, kind, target))' );
+        // templates of the settings of plug-in pages (personal, ViewerAppPresets): values and files as JSON
+        $this->db->exec( 'CREATE TABLE IF NOT EXISTS user_presets (id INTEGER PRIMARY KEY, sid TEXT NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, page TEXT NOT NULL, block TEXT NOT NULL, name TEXT NOT NULL,
+            data TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE (user_id, page, block, name))' );
         $cols = array_column( $this->db->query( 'PRAGMA table_info(user_keys)' )->fetchAll(), 'name' );
         if( !in_array( 'port', $cols, TRUE ) )
             $this->db->exec( 'ALTER TABLE user_keys ADD COLUMN port INTEGER' );

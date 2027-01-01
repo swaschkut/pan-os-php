@@ -1437,7 +1437,7 @@ trait ViewerAppPluginPages
         }
         return array( 'name' => $b['name'], 'kind' => $b['kind'], 'title' => $b['title'], 'text' => $b['text'], 'fields' => $fields,
             'values' => (object)$stored['values'], 'saved_by' => $stored['saved_by'], 'saved_at' => $stored['saved_at'], 'defaults' => (object)$defaults,
-            'folded' => !empty( $b['folded'] ), 'error' => $error );
+            'folded' => !empty( $b['folded'] ), 'presets' => !empty( $b['presets'] ), 'error' => $error );
     }
 
     /** GET …/projects/<pid>/pages/<plugin>-<page>: the blocks with their stored values and the defaults of the plug-in */

@@ -86,7 +86,7 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
 <?php return array( 'api' => 2, 'name' => 'mx', 'title' => 'Matrix',
     'projectTypes' => array( 'check' => array( 'title' => 'Check without devices', 'roles' => array() ) ),
     'pages' => array( 'overview' => array( 'title' => 'Overview', 'blocks' => array(
-        array( 'name' => 'settings', 'kind' => 'form', 'title' => 'Settings', 'fields' => array(
+        array( 'name' => 'settings', 'kind' => 'form', 'title' => 'Settings', 'presets' => TRUE, 'fields' => array(
             array( 'name' => 'playbook', 'type' => 'file', 'kind' => 'playbook', 'label' => 'Playbook', 'required' => TRUE ),
             array( 'name' => 'then', 'type' => 'file', 'kind' => 'playbook', 'label' => 'Then' ),
             array( 'name' => 'bp', 'type' => 'file', 'kind' => 'bp', 'label' => 'BP JSON' ),
@@ -2711,6 +2711,50 @@ eq( array( status( $bad ), array_keys( (array)( $bad[1]['fields'] ?? array() ) )
     'plug-in page: field "file" - a file of another kind / unknown is refused; field "images" - an image the installation does not have is refused' );
 $r = $alice->call( 'PUT', $MX . '/blocks/settings', array( 'values' => array( 'playbook' => $visFid, 'then' => $after, 'bp' => $bpFid, 'images' => array( '@viewer', 'beta', 'beta' ) ) ) );
 eq( array( status( $r ), $r[1]['values']['images'] ?? null ), array( 200, array( '@viewer', 'beta' ) ), 'plug-in page: settings saved (images once each)' );
+// templates of these settings, per user: in another project of the user, as a file to another user
+$TP = $MX . '/blocks/settings/presets';
+$tp1 = $alice->call( 'POST', $TP, array( 'name' => 'release check' ) );
+$tpSid = $tp1[1]['sid'] ?? 'x';
+$tpAgain = array( status( $alice->call( 'POST', $TP, array( 'name' => 'release check' ) ) ), status( $tp1 = $alice->call( 'POST', $TP, array( 'name' => 'release check', 'replace' => TRUE ) ) ) );
+$tpOld = status( $alice->call( 'GET', $TP . '/' . $tpSid ) );
+$tpSid = $tp1[1]['sid'] ?? 'x';
+$tpList = $alice->call( 'GET', $TP )[1]['presets'] ?? array();
+$P2 = 'projects/' . ( $alice->call( 'POST', 'projects', array( 'name' => 'templates 2' ) )[1]['pid'] ?? 'x' );
+$M2 = $P2 . '/pages/mx-overview';
+$tpUnsaved = status( $alice->call( 'POST', $M2 . '/blocks/settings/presets', array( 'name' => 'nothing saved' ) ) );
+$tpUse = $alice->call( 'POST', $M2 . '/blocks/settings/presets/' . $tpSid );
+$tpUse2 = $alice->call( 'POST', $M2 . '/blocks/settings/presets/' . $tpSid );
+$set2 = array_column( $alice->call( 'GET', $M2 )[1]['blocks'] ?? array(), null, 'name' )['settings'] ?? array();
+$nameOf = function( $b, $field ) { return array_column( $b['fields'], null, 'name' )[$field]['options'][$b['values'][$field] ?? ''] ?? null; };
+$set1 = array_column( $alice->call( 'GET', $MX )[1]['blocks'] ?? array(), null, 'name' )['settings'] ?? array();
+eq( array( status( $tp1 ), $tpAgain, $tpOld, array_column( $tpList, 'name' ), count( $tpList[0]['files'] ?? array() ), $tpUnsaved, status( $tpUse ), count( $tpUse[1]['added'] ?? array() ), $tpUse2[1]['added'] ?? null,
+        $set2['values']['images'] ?? null, $nameOf( $set2, 'playbook' ) === $nameOf( $set1, 'playbook' ) && $nameOf( $set1, 'playbook' ) !== null, ( $set2['values']['playbook'] ?? '' ) !== $visFid, $set2['presets'] ?? null,
+        $alice->call( 'GET', $P2 . '/files/' . ( $set2['values']['playbook'] ?? 'x' ) )[1] === $alice->call( 'GET', $PB . '/files/' . $visFid )[1] ),
+    array( 201, array( 409, 201 ), 404, array( 'release check' ), 1, 409, 200, 3, array(), array( '@viewer', 'beta' ), TRUE, TRUE, TRUE, TRUE ),
+    'settings template: saved with its files, used in another project (files added once, the same content), a name only replaced when asked, nothing saved: nothing to keep' );
+$tpFile = $alice->call( 'GET', $TP . '/' . $tpSid );
+$tpDoc = $tpFile[1];
+$B2 = 'projects/' . ( $bob->call( 'POST', 'projects', array( 'name' => 'templates bob' ) )[1]['pid'] ?? 'x' ) . '/pages/mx-overview/blocks/settings/presets';
+$send = function( $doc ) use ( $bob, $B2 ) { return $bob->call( 'POST', $B2 . '/import', null, array( 't.json', is_string( $doc ) ? $doc : json_encode( $doc ), 'file' ) ); };
+$foreign = array( status( $bob->call( 'GET', $B2 . '/' . $tpSid ) ), status( $bob->call( 'POST', $B2 . '/' . $tpSid ) ), status( $bob->call( 'DELETE', $B2 . '/' . $tpSid ) ), count( $bob->call( 'GET', $B2 )[1]['presets'] ?? array( 1 ) ) );
+$tpOther = $tpDoc; $tpOther['values']['images'][] = 'notthere';
+$im1 = $send( $tpOther ); $im2 = $send( $tpOther );
+$imUse = $bob->call( 'POST', $B2 . '/' . ( $im1[1]['sid'] ?? 'x' ) );
+$evil = $tpDoc;
+foreach( $evil['files'] as $i => $f )
+    if( $f['kind'] === 'playbook' ) $evil['files'][$i]['content'] = json_encode( array( 'command' => array( array( 'type' => 'upload', 'in' => 'api://x' ) ) ) );
+$wrongPage = array( 'page' => 'pg-settings' ) + $tpDoc;
+$wrongField = $tpDoc; $wrongField['files'][0]['field'] = 'images';
+$badFiles = array( status( $send( $evil ) ), status( $send( $wrongPage ) ), status( $send( $wrongField ) ), status( $send( '{}' ) ), status( $send( 'no json' ) ), status( $send( array( 'values' => array( 'images' => 'x' ) ) + $tpDoc ) ) );
+eq( array( status( $tpFile ), $tpDoc['type'] ?? null, $tpDoc['page'] ?? null, count( $tpDoc['files'] ?? array() ), isset( $tpDoc['values']['playbook'] ), $foreign, status( $im1 ), $im1[1]['name'] ?? null, $im2[1]['name'] ?? null,
+        status( $imUse ), $imUse[1]['images'] ?? null, $badFiles, count( $bob->call( 'GET', $B2 )[1]['presets'] ?? array() ) ),
+    array( 200, 'config viewer settings template', 'mx-overview', 3, FALSE, array( 404, 404, 404, 0 ), 201, 'release check', 'release check (2)', 200, array( 'notthere' ), array( 400, 400, 400, 400, 400, 400 ), 2 ),
+    'settings template: exported and imported by another user (an image not installed is left out); the one of another user is not found; a changed file is checked as an upload' );
+$tpTok = $alice->call( 'POST', $PB . '/tokens', array( 'label' => 'tpl', 'role' => 'write', 'days' => 1 ) );
+$tpClient = new Client(); $tpClient->bearer = $tpTok[1]['token'] ?? 'x';
+eq( array( status( $tpClient->call( 'GET', $MX ) ), status( $tpClient->call( 'GET', $TP ) ), status( $tpClient->call( 'POST', $TP, array( 'name' => 't' ) ) ), status( $alice->call( 'DELETE', $TP . '/' . $tpSid ) ), $alice->call( 'GET', $TP )[1]['presets'] ?? null,
+        status( $alice->call( 'GET', $PGP . '/blocks/infra/presets' ) ) ),
+    array( 200, 403, 403, 200, array(), 404 ), 'settings template: no API token, delete, only for a form that offers it' );
 $rb = $alice->call( 'POST', $PBC . '/playbook/runs', array( 'playbook' => $visFid, 'then' => $after, 'bp' => $bpFid, 'image' => 'beta' ) );
 waitRun( $alice, $PB . '/runs/' . ( $rb[1]['jid'] ?? '' ) );
 // another release: the SCM variants of visibility.json ("scm", "platform") are resolved by the viewer for the version (a

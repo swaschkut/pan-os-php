@@ -914,6 +914,26 @@ try
             viewerOut( $app->pluginReportAction( $user, $pid, $route[3], $route[5], viewerBody(), $_GET ) );
         if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'export' && $method === 'GET' )
             viewerFileOut( $app->pluginReportExport( $user, $pid, $route[3], $route[5], $_GET ) );
+        // templates of the settings of a page, per user: …/blocks/<block>/presets  GET, POST {name, replace};  …/presets/import
+        // POST (multipart, file);  …/presets/<sid>  GET (the file to share), POST (used in this project), DELETE
+        if( $sub === 'pages' && $n >= 7 && $n <= 8 && $route[4] === 'blocks' && $route[6] === 'presets' )
+        {
+            if( $n == 7 && $method === 'GET' )
+                viewerOut( $app->presetList( $user, $pid, $route[3], $route[5] ) );
+            if( $n == 7 && $method === 'POST' )
+                viewerOut( $app->presetSave( $user, $pid, $route[3], $route[5], viewerBody() ), 201 );
+            if( $n == 8 && $route[7] === 'import' && $method === 'POST' )
+                viewerOut( $app->presetImport( $user, $pid, $route[3], $route[5], $_FILES['file'] ?? null ), 201 );
+            if( $n == 8 && $method === 'GET' )
+                viewerFileOut( $app->presetExport( $user, $pid, $route[3], $route[5], $route[7] ) );
+            if( $n == 8 && $method === 'POST' )
+                viewerOut( $app->presetApply( $user, $pid, $route[3], $route[5], $route[7] ) );
+            if( $n == 8 && $method === 'DELETE' )
+            {
+                $app->presetDelete( $user, $pid, $route[3], $route[5], $route[7] );
+                viewerOut( array( 'ok' => TRUE ) );
+            }
+        }
         // a matrix of a page: …/blocks/<block>/run  POST {action} | {row, column} - the runs of an action / of a cell
         if( $sub === 'pages' && $n == 7 && $route[4] === 'blocks' && $route[6] === 'run' && $method === 'POST' )
         {

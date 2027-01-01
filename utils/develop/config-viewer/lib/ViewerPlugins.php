@@ -433,7 +433,7 @@ class ViewerPlugins
             }
             if( ( $pg['scope'] ?? 'project' ) === 'global' )
                 throw new Exception( 'page ' . $page . ': a page of scope global holds report blocks only' );
-            foreach( array( 'defaults', 'check', 'rows', 'areas', 'cells' ) as $c )
+            foreach( array( 'defaults', 'check', 'rows', 'areas', 'cells', 'presetFiles' ) as $c )
                 if( isset( $b[$c] ) && !is_callable( $b[$c] ) )
                     throw new Exception( 'page ' . $page . ', block ' . $b['name'] . ': "' . $c . '" must be callable' );
             if( $kind === 'table' )
@@ -495,7 +495,9 @@ class ViewerPlugins
             $blocks[$b['name']] = array( 'name' => $b['name'], 'kind' => 'form', 'title' => self::text( $b['title'] ?? $b['name'], 'title', 120 ),
                 'text' => self::text( $b['text'] ?? '', 'text', 1000 ), 'fields' => $fields, 'defaults' => $b['defaults'] ?? null, 'check' => $b['check'] ?? null,
                 // folded once it is saved (settings that are set once)
-                'folded' => !empty( $b['folded'] ) );
+                'folded' => !empty( $b['folded'] ),
+                // templates per user (ViewerAppPresets): presetFiles( values, page ) - files the settings use without a field
+                'presets' => !empty( $b['presets'] ), 'presetFiles' => $b['presetFiles'] ?? null );
         }
         if( count( $blocks ) < 1 || count( $blocks ) > 20 )
             throw new Exception( 'page ' . $page . ': 1 to 20 blocks' );

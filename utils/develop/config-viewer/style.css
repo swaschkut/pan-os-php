@@ -158,6 +158,9 @@ table.mxtable tr.mxdetail > td { max-width: none; white-space: normal; padding: 
 .mxitem b { display: block; font-size: 12px; color: var(--muted); }
 .mxchange { margin: 8px 0; }
 .mxchange ul { margin: 4px 0; padding-left: 20px; font-size: 13px; overflow-wrap: anywhere; }
+/* templates of the settings of a form */
+.ppresets { align-items: flex-end; margin: 8px 0 14px; }
+.ppresets select { min-width: 200px; }
 details.pfold > summary, details.phelp > summary { cursor: pointer; }
 details.pfold > summary h3 { display: inline; }
 details.phelp { margin: 4px 0; font-size: 13px; }
