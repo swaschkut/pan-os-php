@@ -1262,6 +1262,13 @@ class ViewerPluginPage
         return (array)( $this->reader )( 'images' );
     }
 
+    /** the release the viewer itself is (main, dev, beta, alpha - PH::frameworkRelease()); null: not known */
+    public function viewerRelease(): ?string
+    {
+        $r = ( $this->reader )( 'viewer-release' );
+        return is_string( $r ) ? $r : null;
+    }
+
     /**
      * the id each image of images() has now (docker / podman: sha256:…), name => id; null: not known (no container
      * runtime, not pulled yet). A run has the id it ran with (runs(): image_id) - another one now: the image changed.

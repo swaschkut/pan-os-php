@@ -181,7 +181,7 @@ file_put_contents( $plugins . '/mx/plugin.php', <<<'MX'
                             count( $de['entries'] ) === 0 || ( is_string( $de['entries'][0]['xpath'] ) && is_array( $de['entries'][0]['lines'] ) ) ),
                         $r['run1'] !== null ? $page->diffEntries( (string)$r['run1'] ) : 'no run1', $page->diffEntries( str_repeat( 'f', 32 ) ) ) ) );
             }
-            $out['rows'][] = array( 'key' => 'ids', 'label' => json_encode( $page->imageIds() ), 'at' => 'yesterday' );
+            $out['rows'][] = array( 'key' => 'ids', 'label' => json_encode( $page->imageIds() ), 'sub' => 'viewer ' . $page->viewerRelease(), 'at' => 'yesterday' );
             $out['cells']['ids']['x'] = array( 'state' => 'ok', 'compare' => array( str_repeat( 'f', 32 ), str_repeat( 'e', 32 ) ), 'at' => -5 );
             return $out;
         } ),
@@ -358,7 +358,7 @@ $pkFiles += $stubFiles;
 $pkRel = testPack( $plugins, 'pack', '1.0', 'test-pack', $pkFiles );
 
 // ---- users, server
-$env = array( 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => getenv('PATH'), 'PANOSPHP_VIEWER_AUTOSAVE_MIN' => '1', 'PANOSPHP_VIEWER_PLUGINS' => $plugins,
+$env = array( 'PANOSPHP_RELEASE' => 'beta', 'PANOSPHP_VIEWER_DATA' => $data, 'PATH' => getenv('PATH'), 'PANOSPHP_VIEWER_AUTOSAVE_MIN' => '1', 'PANOSPHP_VIEWER_PLUGINS' => $plugins,
     // further images a run may name (web part: the names; this test runs without containers)
     'PANOSPHP_VIEWER_CONTAINER_IMAGES' => 'beta=example.test/pan-os-php:beta,main=example.test/pan-os-php:latest',
     'PANOSPHP_LICENSE_TEST_KEYS' => testTrustedJson( $licKeys ) );
@@ -2848,6 +2848,9 @@ eq( array( json_decode( $figs[$tr[0]]['sub'] ?? 'null', TRUE ), is_file( $cdir .
     array( array( TRUE, TRUE, TRUE, null ), TRUE ),
     'page reader stats(): the figures of a run with a stats result (here: a playbook run with a stats step), every block as one level (nested names with " / "); null for a run that is no stats run of the project; kept in .cache of the run' );
 $has = function( $a, $k ) { return is_array( $a ) && array_key_exists( $k, $a ) ? $a[$k] : 'missing'; };
+// the release the viewer is: for the page, and in the list of images
+eq( array( $cmp['ids']['sub'] ?? null, array_column( $blk['settings']['fields'] ?? array(), null, 'name' )['images']['options']['@viewer'] ?? null ),
+    array( 'viewer beta', 'the image of the viewer (beta)' ), 'plug-in page: the release of the viewer' );
 eq( array( json_decode( $cmp['ids']['label'] ?? 'null', TRUE ), $has( $cmp['ids'] ?? null, 'at' ), $has( $cmp['ids']['cells'][0] ?? null, 'compare' ), $has( $cmp['ids']['cells'][0] ?? null, 'at' ) ),
     array( array( '@viewer' => null, 'beta' => null, 'main' => null ), null, null, null ),
     'plug-in page: the ids of the images (unknown without a container runtime); a time that is no number and a compare of runs that are not of the project are dropped' );

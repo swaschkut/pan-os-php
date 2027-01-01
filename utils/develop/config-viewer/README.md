@@ -591,6 +591,7 @@ of the viewer's pan-os-php, `playbook.json` in the folder of the run) - every re
 **The image id of a run.** With a container runtime the job runner keeps the id of the image a run ran with (`image_id`
 of the run) and the id every image has now (data folder `run-images.json`; at its start, after every run and every 5
 minutes) - a page of a plug-in sees from it that an image was pulled again since a run (`ViewerPluginPage::imageIds()`).
+`ViewerPluginPage::viewerRelease()` is the release the viewer itself is (main, dev, beta, alpha; null: not known).
 
 **Storage.** "Runs and project files" → Storage: what the project uses on the disk - versions, project files, runs, and
 of the runs the stage files (a copy of the configuration after every step of a playbook, `stage/`). "Remove stage

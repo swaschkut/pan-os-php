@@ -372,7 +372,7 @@ trait ViewerAppPluginPages
             if( $what === 'store' && $pg !== null && count( $args ) === 0 )
                 return $this->pluginStoreInfo( $p['pid'], $pg['plugin'] );
             // runs, versions, files of the project and the images of the installation (read only)
-            if( in_array( $what, array( 'runs', 'versions', 'files', 'images', 'image-ids' ), TRUE ) && count( $args ) === 0 )
+            if( in_array( $what, array( 'runs', 'versions', 'files', 'images', 'image-ids', 'viewer-release' ), TRUE ) && count( $args ) === 0 )
                 return $this->pluginProjectData( $p, $what );
             // the figures of two runs with a stats result compared, the visibility not 100 % of one (read only)
             if( $what === 'stats-compare' && count( $args ) === 2 )
@@ -443,8 +443,10 @@ trait ViewerAppPluginPages
     }
 
     /** what a page of a plug-in reads of the project: its runs, versions, files; the images of the installation */
-    private function pluginProjectData( array $p, string $what ): array
+    private function pluginProjectData( array $p, string $what )
     {
+        if( $what === 'viewer-release' )
+            return PH::frameworkRelease()[0];
         if( $what === 'images' )
             return array_merge( array( ViewerPlugins::IMAGE_VIEWER ), $this->runImages() );
         if( $what === 'image-ids' )
@@ -1482,7 +1484,7 @@ trait ViewerAppPluginPages
             }
             if( $f['type'] === 'images' )
             {
-                $fields[$i]['options'] = array( ViewerPlugins::IMAGE_VIEWER => 'the image of the viewer' );
+                $fields[$i]['options'] = array( ViewerPlugins::IMAGE_VIEWER => 'the image of the viewer' . ( PH::frameworkRelease()[0] !== null ? ' (' . PH::frameworkRelease()[0] . ')' : '' ) );
                 foreach( $this->runImages() as $n )
                     $fields[$i]['options'][$n] = $n;
             }
