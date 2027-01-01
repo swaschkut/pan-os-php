@@ -643,6 +643,8 @@ UTIL:
 * type=device devicetype=snippet (also any) actions=exportToExcel / exportToHtml | SCM: the snippets are sorted by type - snippet, snippet (predefined), snippet (readonly) - then by name (before: the order of the API)
 
 BUGFIX:
+* actions=exportToExcel / exportToHtml | Excel: a serial number keeps its leading zeros in every cell - also where a cell holds several lines (reached_devices); marked as text twice (number format and x:str). test: tests/test_cli_security.php
+* type=scm-export area=config | NEW file config/devices.xls next to devices.csv: the same device list for Excel (opened from the CSV file, Excel drops the leading zeros of a serial number). test: tests/test_scm_export_config_mode.php
 * argument git | nothing was committed since the update of git-php in August 2022 - only an empty repository was made. The configuration file before and after the change is committed again
 * docker/Dockerfile_root_user | the user of git was not set (wrong syntax), a /share of another user was refused by git, the version was shown as "unknown", CHANGELOG.txt was missing. Needs a new image
 * config-viewer | SCM, location choice: the folder context-collectors stands below ngfw-shared, as the API of Strata Cloud Manager lists it and as in the report of type=device (before: with the Prisma Access folders)

@@ -279,6 +279,17 @@ eq( strpos( $cli, "PH::\$args['config-mode'] : 'leaf'," ) !== FALSE, TRUE, 'scm_
 eq( strpos( $cli, "(int)PH::\$args['config-page-size'] : 10000," ) !== FALSE, TRUE, 'scm_pa_export.php: config-page-size default 10000' );
 eq( strpos( $cli, "(int)PH::\$args['config-parallel'] : 16," ) !== FALSE, TRUE, 'scm_pa_export.php: config-parallel default 16' );
 
+// config/devices.csv, and the same list for Excel: the serial number is a text there and keeps its zeros
+PH::$JSON_OUT = array( 'before' => 1 );
+$err['export']->writeDevicesCSV( array( array( 'serial_number' => '001122334455', 'name' => 'fw <1>', 'software_version' => '12.1.2', 'is_connected' => true, 'labels' => array( 'a', 'b' ), 'ha_peer_serial' => '001122334466' ) ) );
+$xls = (string)file_get_contents( $err['export']->exportDir . '/config/devices.xls' );
+preg_match_all( '/<td x:str [^>]*mso-number-format[^>]*>([^<]*)</', $xls, $text );
+eq( $text[1], array( '001122334455', '12.1.2', '001122334466' ), 'devices.xls: serial numbers and version are text for Excel' );
+eq( array( strpos( $xls, 'fw &lt;1&gt;' ) !== FALSE, strpos( $xls, 'fw <1>' ), strpos( $xls, '<td>a | b</td>' ) !== FALSE ), array( TRUE, FALSE, TRUE ), 'devices.xls: the name escaped, a list in one cell' );
+$csv = file( $err['export']->exportDir . '/config/devices.csv' );
+eq( array( count( $csv ), strpos( $csv[1], '001122334455,' ) ), array( 2, 0 ), 'devices.csv: unchanged' );
+eq( PH::$JSON_OUT, array( 'before' => 1 ), 'devices.xls: nothing of it in the JSON output' );
+
 echo "\n" . $checks . " checks, " . count( $failed ) . " failed\n";
 foreach( $failed as $f )
     echo $f . "\n";

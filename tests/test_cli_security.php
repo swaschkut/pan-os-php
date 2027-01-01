@@ -112,12 +112,12 @@ foreach( array( 'exportToExcel', 'exportToHtml' ) as $action )
 }
 require_once $here . '/../utils/lib/ExportToHtmlHelper.php';
 eq( ExportToHtmlHelper::textCells( '<tr><td>=1+1</td><td style="white-space: nowrap">-2+3</td><td>---</td><td>a=b</td><td>10.0.0.1</td></tr>' ),
-    '<tr><td sdnum="1033;0;@" style="mso-number-format:\'\@\'">=1+1</td><td sdnum="1033;0;@" style="white-space: nowrap; mso-number-format:\'\@\'">-2+3</td><td>---</td><td>a=b</td><td>10.0.0.1</td></tr>',
+    '<tr><td x:str sdnum="1033;0;@" style="mso-number-format:\'\@\'">=1+1</td><td x:str sdnum="1033;0;@" style="white-space: nowrap; mso-number-format:\'\@\'">-2+3</td><td>---</td><td>a=b</td><td>10.0.0.1</td></tr>',
     'textCells: only cells that start with = + - @ (not the placeholder ---)' );
 $text = array();
-foreach( array( '001122334455', '7951000123456', '12.1.2', ' 11.2.10 ', '0', '10', '8443', '10.0.0.1', '1.1', '10.0.0.0/8', '12.1.2-h1', '001122334455<br />001122334466', '<span style="padding-left: 3em">001122334455</span>' ) as $v )
+foreach( array( '001122334455', '7951000123456', '12.1.2', ' 11.2.10 ', '0', '10', '8443', '10.0.0.1', '1.1', '10.0.0.0/8', '12.1.2-h1', '001122334455<br />001122334466', 'Remote Networks<br />001122334466', 'fw-1 (001122334455)', '---<br />12.1.2', '--', '- 5', '-1', '<span style="padding-left: 3em">001122334455</span>' ) as $v )
     $text[$v] = strpos( ExportToHtmlHelper::textCells( '<td>' . $v . '</td>' ), 'mso-number-format' ) !== FALSE;
-eq( array_map( 'strval', array_keys( array_filter( $text ) ) ), array( '001122334455', '7951000123456', '12.1.2', ' 11.2.10 ', '<span style="padding-left: 3em">001122334455</span>' ), 'textCells: a serial number keeps its zeros, a version is no date' );
+eq( array_map( 'strval', array_keys( array_filter( $text ) ) ), array( '001122334455', '7951000123456', '12.1.2', ' 11.2.10 ', '001122334455<br />001122334466', 'Remote Networks<br />001122334466', '---<br />12.1.2', '- 5', '-1', '<span style="padding-left: 3em">001122334455</span>' ), 'textCells: a serial number keeps its zeros, a version is no date' );
 
 // ---- 3. file name with shell characters
 list( $rc, $out ) = $run( array( 'type=stats', 'in=' . $in, 'exportcsv=x.csv;touch INJECTED;' ) );

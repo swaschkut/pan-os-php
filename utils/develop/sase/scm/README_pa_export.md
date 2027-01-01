@@ -168,7 +168,7 @@ With `egressip` the key is taken from, in this order:
     config/
         01_folders.json                         /config/setup/v1/folders
         02_snippets.json                        /config/setup/v1/snippets
-        03_devices.json / devices.csv           /config/setup/v1/devices   (license authcodes redacted)
+        03_devices.json / devices.csv / .xls    /config/setup/v1/devices   (license authcodes redacted)
         hierarchy.json / hierarchy.txt
         folders/<container>/NN_<type>.json      ?folder=<container>   (only objects owned by <container>;
                                                 device folders: ?folder=<serial>, fallback ?device=<serial>)
@@ -517,7 +517,8 @@ device groups are derived from the pan.dev navigation and must be confirmed on a
 **Devices.** `/config/setup/v1/devices` → `config/03_devices.json` (license `authcode` replaced by `***REDACTED***`)
 and `config/devices.csv` (serial, name / display name / hostname, model, family, type, folder, snippets, labels,
 connected / since / last disconnect, management IP / MAC, software / content versions, HA state / peer, license
-match, description). `hierarchy.txt` shows each device folder with display name, model, version, connection state
+match, description) and the same list as `config/devices.xls` for Excel (opened from the CSV file, Excel drops the
+leading zeros of a serial number). `hierarchy.txt` shows each device folder with display name, model, version, connection state
 and HA peer; devices that are not a folder of the hierarchy are listed with their `folder` field.
 
 `manifest.json` → `config`: number of folders / snippets, exported containers, owned objects per type and per

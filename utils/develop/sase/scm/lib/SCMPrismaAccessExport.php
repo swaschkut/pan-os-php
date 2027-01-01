@@ -4915,6 +4915,7 @@ class SCMPrismaAccessExport
     {
         $fh = fopen( $this->exportDir . "/" . self::AREA_CONFIG . "/devices.csv", "w" );
         fputcsv( $fh, self::DEVICE_CSV_COLUMNS, ',', '"', '' );
+        $rows = '';
         foreach( $devices as $d )
         {
             $line = array();
@@ -4928,8 +4929,19 @@ class SCMPrismaAccessExport
                 $line[] = $v;
             }
             fputcsv( $fh, $line, ',', '"', '' );
+            $rows .= '<tr>';
+            foreach( $line as $v )
+                $rows .= '<td>' . htmlspecialchars( (string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) . '</td>';
+            $rows .= "</tr>\n";
         }
         fclose( $fh );
+
+        // the same list for Excel: opened from a CSV file, a serial number loses its leading zeros
+        require_once dirname(__FILE__) . '/../../../../lib/ExportToHtmlHelper.php';
+        $json = PH::$JSON_OUT;
+        file_put_contents( $this->exportDir . "/" . self::AREA_CONFIG . "/devices.xls",
+            ExportToHtmlHelper::fileContent( 'devices.xls', '<th>' . implode( '</th><th>', self::DEVICE_CSV_COLUMNS ) . '</th>', $rows ) );
+        PH::$JSON_OUT = $json;
     }
 
     public function buildDeviceSummary()
@@ -4975,7 +4987,7 @@ class SCMPrismaAccessExport
         ksort($byModel);
         ksort($byFolder);
         return array(
-            'files' => array( self::AREA_CONFIG . '/03_devices.json', self::AREA_CONFIG . '/devices.csv' ),
+            'files' => array( self::AREA_CONFIG . '/03_devices.json', self::AREA_CONFIG . '/devices.csv', self::AREA_CONFIG . '/devices.xls' ),
             'total' => count($devices),
             'connected' => count($connected),
             'disconnected' => $disconnected,

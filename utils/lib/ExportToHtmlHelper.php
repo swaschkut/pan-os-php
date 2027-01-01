@@ -181,14 +181,19 @@ class ExportToHtmlHelper
      * read there as a formula (formula injection through an object name or a description of the configuration).
      * These cells are marked as text for Excel (mso-number-format "@") and for LibreOffice (sdnum "@"); in a browser
      * nothing changes.
-     * The same for a cell that is only a serial number (001122334455: the zeros were lost, a long one shown as 1.1E+11)
-     * or a version (12.1.2: a date in Excel with German settings).
+     * The same for a cell with a line that is only a serial number (001122334455: the zeros were lost, a long one shown
+     * as 1.1E+11) or a version (12.1.2: a date in Excel with German settings). "x:str" says the same to Excel once more:
+     * the cell holds a text (the namespace x is declared by the template).
      */
     public static function textCells(string $lines): string
     {
-        $out = preg_replace_callback( '/<td(?: style="([^"]*)")?>(?:(?=\s*[=+\-@])(?!\s*-+\s*<)|(?=\s*(?:<span[^>]*>)?(?:0\d+|\d{12,}|\d{1,2}\.\d{1,2}\.\d{1,4})\s*(?:<\/span>)?<\/td>))/', function( $m ) {
-            $style = isset( $m[1] ) && $m[1] !== '' ? rtrim( $m[1], '; ' ) . '; ' : '';
-            return '<td sdnum="1033;0;@" style="' . $style . 'mso-number-format:\'\@\'">';
+        // the whole cell, possessive: a long cell does not run into the backtracking limit
+        $out = preg_replace_callback( '/<td(?: style="([^"]*)")?>((?:[^<]++|<(?!\/td>))*+)/', function( $m ) {
+            if( !preg_match( '/^\s*[=+\-@](?<!-)|^\s*-(?!-*\s*(?:$|<))/', $m[2] )
+                && !preg_match( '/(?:^|<br\s*\/?>)\s*(?:<span[^>]*>)?(?:0\d+|\d{12,}|\d{1,2}\.\d{1,2}\.\d{1,4})\s*(?:<\/span>)?\s*(?:$|<br)/', $m[2] ) )
+                return $m[0];
+            $style = $m[1] !== '' ? rtrim( $m[1], '; ' ) . '; ' : '';
+            return '<td x:str sdnum="1033;0;@" style="' . $style . 'mso-number-format:\'\@\'">' . $m[2];
         }, $lines );
         return $out === null ? $lines : $out;
     }
@@ -257,7 +262,15 @@ class ExportToHtmlHelper
      */
     public static function writeHtmlExport(string $filename, string $headers, string $lines, string $extraJs = '', array $neverApply = array()): void
     {
-        #file_put_contents($filename, self::buildHtmlExport($headers, $lines, $extraJs));
+        $content = self::fileContent( $filename, $headers, $lines, $extraJs, $neverApply );
+
+        require_once dirname(__FILE__) . '/FilePutContents.php';
+        FilePutContents::putContents($filename, $content);
+    }
+
+    /** what writeHtmlExport() writes: the page, or the sheet for a .xls name */
+    public static function fileContent(string $filename, string $headers, string $lines, string $extraJs = '', array $neverApply = array()): string
+    {
         list( $headers, $lines ) = self::withoutNotApplicable( $headers, $lines, $neverApply );
 
         // Excel opens a .xls name as a sheet: with nowrap it shows only the first line of a cell and the row cannot be
@@ -282,8 +295,7 @@ class ExportToHtmlHelper
             $content = self::xlsLikeWorkbook( $content, $headers, $lines, basename( $filename ) );
         }
 
-        require_once dirname(__FILE__) . '/FilePutContents.php';
-        FilePutContents::putContents($filename, $content);
+        return $content;
     }
 
     /**
