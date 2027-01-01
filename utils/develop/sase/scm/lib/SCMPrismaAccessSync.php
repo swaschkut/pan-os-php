@@ -288,7 +288,7 @@ class SCMPrismaAccessSync
         {
             $content = json_decode( file_get_contents($side['dir'] . "/" . $side['index'][$k]['file']), TRUE );
             $meta = SCMPrismaAccessExport::endpointMeta( $area, $endpoint );
-            $data = isset($content['data']) ? SCMInheritedProfiles::ofExport( $side['dir'], $side['index'][$k]['file'], $content['data'] ) : null;
+            $data = isset($content['data']) ? SCMInheritedObjects::ofExport( $side['dir'], $side['index'][$k]['file'], $content['data'] ) : null;
             if( $meta['singleton'] )
             {
                 if( is_array($data) && count($data) > 0 )

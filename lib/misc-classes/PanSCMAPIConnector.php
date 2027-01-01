@@ -2219,23 +2219,24 @@ class PanSCMAPIConnector
         return (string)$entry[$key];
     }
 
-    /** @var array type => signature => name => location: where the crypto profiles were loaded (SCMInheritedProfiles) */
-    private $profilesLoaded = array();
+    /** @var array type => signature => location: where the objects were loaded (SCMInheritedObjects) */
+    private $objectsLoaded = array();
 
-    /** is the crypto profile already there in a folder above $sub or in a snippet? (loadOrder(): they are loaded before) */
-    private function inheritedProfile( string $type, $object, $sub ): bool
+    /** is the object already there in a folder above $sub or in a snippet? (loadOrder(): they are loaded before) */
+    private function inheritedObject( string $type, $object, $sub ): bool
     {
-        $s = SCMInheritedProfiles::signature( $object );
+        $s = SCMInheritedObjects::signature( $object, $type );
         if( $s === null )
             return FALSE;
-        if( !$sub instanceof Snippet )
+        // ( an interface with its subinterfaces: whether they are all known above shows an export only - kept )
+        if( !$sub instanceof Snippet && !count( SCMInheritedObjects::units( $object ) ) )
         {
             $above = $sub->parentLocations();
-            foreach( $this->profilesLoaded[$type][$s] ?? array() as $there )
+            foreach( $this->objectsLoaded[$type][$s] ?? array() as $there )
                 if( $there instanceof Snippet || ( $there !== $sub && in_array( $there, $above, TRUE ) ) )
                     return TRUE;
         }
-        $this->profilesLoaded[$type][$s][spl_object_id( $sub )] = $sub;
+        $this->objectsLoaded[$type][$s][spl_object_id( $sub )] = $sub;
         return FALSE;
     }
 
@@ -2314,8 +2315,8 @@ class PanSCMAPIConnector
                     continue;
             }
 
-            // an IKE / IPsec crypto profile a folder above or a snippet holds as well: inherited, not one of this folder
-            if( in_array( $type, SCMInheritedProfiles::TYPES, TRUE ) && $this->inheritedProfile( $type, $object, $sub ) )
+            // an object a folder above or a snippet holds as well: inherited, not one of this folder / firewall
+            if( $this->inheritedObject( (string)$type, $object, $sub ) )
                 continue;
 
             if( $this->showApiCalls )

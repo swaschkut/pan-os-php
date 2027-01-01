@@ -1,8 +1,8 @@
 <?php
 /**
- * IKE / IPsec crypto profiles of SCM: the API names the folder that was asked as owner of an inherited profile, and no owner
+ * What is defined in a folder above is only inherited below it - for every type of object. IKE / IPsec crypto profiles of SCM: the API names the folder that was asked as owner of an inherited profile, and no owner
  * for a firewall (measured on live tenants) - a profile of 'All' looked like one of every folder and every firewall.
- * SCMInheritedProfiles: the topmost folder that holds the id owns it. Export, import (in=scm-export://, an older export with
+ * SCMInheritedObjects: the topmost folder that holds the id owns it. Export, import (in=scm-export://, an older export with
  * the copies), compare; type=ike-profile lists what the folders hold. Synthetic data only.
  *
  *   php tests/test_scm_inherited_profiles.php
@@ -62,7 +62,14 @@ class StandInProfiles
             return $this->answer( self::FOLDERS, $limit );
         if( $path === '/config/setup/v1/snippets' )
             return $this->answer( array( array( 'id' => 'n1', 'name' => 'SN' ) ), $limit );
-        if( !in_array( basename( $path ), SCMInheritedProfiles::TYPES, TRUE ) )
+        // services: the owner is named, but not for the firewall; the one of MID is hidden in every folder below it
+        if( basename( $path ) === 'services' )
+        {
+            $a = $q['folder'] ?? $q['device'] ?? '';
+            $owner = array( 'MID' => 'MID', 'LEAF-1' => 'LEAF-1', 'LEAF-2' => 'LEAF-2', '001' => 'LEAF-1' )[$a] ?? null;
+            return $this->answer( $owner === null ? array() : array( array( 'id' => 'svc-' . $owner, 'name' => 'svc' ) + ( $a === '001' ? array() : array( 'folder' => $owner ) ) ), $limit );
+        }
+        if( !in_array( basename( $path ), SCMInheritedObjects::TYPES, TRUE ) )
             return $this->answer( array(), $limit );
         return $this->answer( self::seen( $q['folder'] ?? $q['snippet'] ?? $q['device'] ?? '', ( $q['folder'] ?? $q['device'] ?? '' ) === '001' ), $limit );
     }
@@ -92,13 +99,14 @@ foreach( array( 'leaf', 'all' ) as $mode )
     $dir = $base . '/' . $mode;
     @mkdir( $dir, 0700, TRUE );
     $e = new SCMPrismaAccessExport( new StandInProfiles(), '1234567890', $dir, null, array( SCMPrismaAccessExport::AREA_CONFIG ) );
-    $e->configOptions = array( 'types' => SCMInheritedProfiles::TYPES, 'devices' => TRUE, 'mode' => $mode, 'internal' => FALSE, 'parallel' => 1 ) + $e->configOptions;
+    $e->configOptions = array( 'types' => array_merge( array( 'services' ), SCMInheritedObjects::TYPES ), 'devices' => TRUE, 'mode' => $mode, 'internal' => FALSE, 'parallel' => 1 ) + $e->configOptions;
     $e->prepareDirectory( '20261219-000000' );
     ob_start();
     $e->exportConfig();
     $dir = $e->exportDir;
     ob_end_clean();
     $eq( array( $own( $dir ), $own( $dir, 'ipsec-crypto-profiles' ) ), array( $want, $want ), 'export, config-mode=' . $mode . ': every profile once, where it is defined; the same name with another id stays' );
+    $eq( $own( $dir, 'services' ), array( 'LEAF-1' => array( 'svc' ), 'LEAF-2' => array( 'svc' ), 'MID' => array( 'svc' ) ), 'config-mode=' . $mode . ': an object of a folder in between, hidden by the same name in every folder below, is there; the firewall has none' );
 }
 
 // ---- an older export: a copy per folder and firewall, the folders in between empty as its count check left them
@@ -106,7 +114,7 @@ $old = $base . '/old';
 foreach( array( 'All', 'LEAF-1', 'LEAF-2', 'OTHER', '001' ) as $c )
 {
     @mkdir( $old . '/config/folders/' . $c, 0700, TRUE );
-    foreach( SCMInheritedProfiles::TYPES as $i => $t )
+    foreach( SCMInheritedObjects::TYPES as $i => $t )
         file_put_contents( $old . '/config/folders/' . $c . '/6' . ( 5 + $i ) . '_' . $t . '.json', json_encode( array( 'status' => 'ok', 'container' => $c, 'data' => StandInProfiles::seen( $c, $c === '001' ) ) ) );
 }
 file_put_contents( $old . '/manifest.json', json_encode( array( 'tsg_id' => '1234567890', 'areas' => array( 'config' ) ) ) );
@@ -115,7 +123,7 @@ file_put_contents( $old . '/config/02_snippets.json', json_encode( array( 'statu
 file_put_contents( $old . '/config/03_devices.json', json_encode( array( 'status' => 'ok', 'data' => array() ) ) );
 $rest = function( $c ) use ( $old ) {
     $f = 'config/folders/' . $c . '/65_ike-crypto-profiles.json';
-    return array_column( SCMInheritedProfiles::ofExport( $old, $f, json_decode( (string)file_get_contents( $old . '/' . $f ), TRUE )['data'] ), 'name' ); };
+    return array_column( SCMInheritedObjects::ofExport( $old, $f, json_decode( (string)file_get_contents( $old . '/' . $f ), TRUE )['data'] ), 'name' ); };
 $eq( array( $rest( 'All' ), $rest( 'OTHER' ), $rest( '001' ), $rest( 'LEAF-2' ), $rest( 'LEAF-1' ) ),
     array( array( 'p-all' ), array(), array(), array( 'p-leaf', 'p-all', 'p-mid', 'p-sn' ), array( 'p-mid', 'p-sn' ) ),
     'an older export: the copies of a profile of All are left out; a profile no folder above holds stays where it is' );
@@ -136,6 +144,35 @@ $wantOld = array( 'All' => array( 'p-all' ), 'LEAF-1' => array( 'p-mid', 'p-sn' 
 $eq( array( $run( 'ike-profile', ' out=o.xml' ), $run( 'ipsec-profile' ) ), array( $wantOld, $wantOld ), 'type=ike-profile / ipsec-profile in=scm-export://: the profiles of the folders are listed, each where it is defined' );
 $doc = new DOMDocument();
 $eq( @$doc->load( $base . '/o.xml' ) ? ( new DOMXPath( $doc ) )->query( "//ike-crypto-profiles/entry[@name='p-all']" )->length : null, 2, 'the XML: p-all of All and the one of LEAF-2 with its own id, no copies' );
+
+// ---- every other type: the answer for a firewall repeats what it inherits, without the owner
+$above = function( $name ) { return array_slice( array_values( array_diff( StandInProfiles::CHAIN[$name] ?? array(), array( 'SN' ) ) ), $name === '001' ? 0 : 1 ); };
+$left = function( array $held, array $subs = array(), string $type = 'ike-gateways' ) use ( $above ) {
+    $out = array();
+    $inherited = SCMInheritedObjects::inherited( $type, $held, $above, $subs );
+    foreach( $held as $c => $l )
+        $out[$c] = array_column( array_diff_key( $l, $inherited[$c] ?? array() ), 'name' );
+    return $out;
+};
+$gw = array( 'id' => 'g1', 'name' => 'gw', 'peer_address' => array( 'ip' => '203.0.113.1' ), 'protocol' => array( 'version' => 'ikev2' ) );
+$eq( $left( array( 'folder:LEAF-1' => array( $gw + array( 'folder' => 'LEAF-1' ) ), 'folder:001' => array( array_reverse( $gw + array( 'device' => '001' ) ), array( 'id' => 'g2', 'name' => 'gw-own' ) ),
+        'folder:OTHER' => array( $gw ) ) ),
+    array( 'folder:LEAF-1' => array( 'gw' ), 'folder:001' => array( 'gw-own' ), 'folder:OTHER' => array( 'gw' ) ), 'an IKE gateway of the folder is no object of the firewall, its own one is; a folder beside it is not above it' );
+$if = array( 'id' => 'i1', 'name' => '$eth-lan', 'default_value' => 'ethernet1/3', 'folder' => 'LEAF-1', 'layer3' => array( 'ip' => array( array( 'name' => '$lan' ) ) ) );
+$unit = array( 'name' => 'ethernet1/3.10', 'tag' => 10, 'ip' => array( array( 'name' => '$vlan10' ) ) );
+$onFw = array( 'id' => 'i1', 'name' => 'ethernet1/3', 'device' => '001', 'autogenerated' => 'yes', 'layer3' => array( 'ip' => array( array( 'name' => '$lan' ) ), 'units' => array( $unit ) ) );
+$sub = array( 'folder:LEAF-1' => array( array( 'id' => 's1', 'name' => '$eth-lan.10', 'vlan_tag' => '10', 'ip' => array( array( 'name' => '$vlan10' ) ) ) ) );
+$ifs = array( 'folder:LEAF-1' => array( $if ), 'folder:001' => array( $onFw ) );
+$changed = $ifs; $changed['folder:001'][0]['layer3']['ip'][0]['name'] = '192.0.2.1/24';
+$eq( array( $left( $ifs, $sub )['folder:001'], $left( $ifs )['folder:001'], $left( $changed, $sub )['folder:001'] ), array( array(), array( 'ethernet1/3' ), array( 'ethernet1/3' ) ),
+    'an interface with the name of its variable and its subinterfaces is inherited; with a subinterface no folder has, or another address, it stays' );
+$place = array( 'id' => 'n1', 'name' => 'SN', 'folder' => 'LEAF-1' );
+$eq( $left( array( 'folder:MID' => array( $place ), 'folder:LEAF-1' => array( $place ), 'snippet:SN' => array( $gw ), 'folder:LEAF-2' => array( $gw ) ), array(), 'security-rules-pre' ),
+    array( 'folder:MID' => array( 'SN' ), 'folder:LEAF-1' => array( 'SN' ), 'snippet:SN' => array( 'gw' ), 'folder:LEAF-2' => array() ), 'the place of a snippet in a rule list stays; an object of a snippet is inherited' );
+
+$tag = array( 'id' => 't1', 'name' => 'tag' );
+$eq( $left( array( 'folder:LEAF-1' => array( $tag + array( 'folder' => 'LEAF-1' ) ), 'folder:001' => array( $tag ) ), array(), 'tags' ), array( 'folder:LEAF-1' => array( 'tag' ), 'folder:001' => array() ),
+    'an object with nothing but a name (a tag without a colour) is one as well' );
 
 print "\n" . $checks . " checks, " . $failed . " failed\n";
 exec( 'rm -rf ' . escapeshellarg( $base ) );

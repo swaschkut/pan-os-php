@@ -189,8 +189,8 @@ class PanSCMExportConnector extends PanSCMAPIConnector
                     $r = $this->readFile( $file );
                     if( $r === null )
                         continue;
-                    // ( the copies of an inherited crypto profile are no objects of this folder )
-                    $r['data'] = SCMInheritedProfiles::ofExport( $this->exportDir, substr( $file, strlen( $this->exportDir ) + 1 ), $r['data'] );
+                    // ( the copies of an inherited object are no objects of this folder / firewall )
+                    $r['data'] = SCMInheritedObjects::ofExport( $this->exportDir, substr( $file, strlen( $this->exportDir ) + 1 ), $r['data'] );
                     foreach( $r['data'] as $o )
                     {
                         if( !is_array( $o ) )
@@ -500,6 +500,9 @@ class PanSCMExportConnector extends PanSCMAPIConnector
             return null;
         PH::print_stdout( "       - " . $type . ( strpos($type, "-rules") !== FALSE ? " (" . $prePost . ")" : "" ) . " - " . $foldertype . " - " . $folderName . " [export]" );
         $r = $file !== null ? $this->readFile( $file ) : null;
+        // an older export: without the copies of what is inherited
+        if( $r !== null )
+            $r['data'] = SCMInheritedObjects::ofExport( $this->exportDir, substr( $file, strlen( $this->exportDir ) + 1 ), $r['data'] );
         if( $more !== null && ( $m = $this->readFile( $more ) ) !== null )
         {
             $data = $r !== null ? $r['data'] : array();

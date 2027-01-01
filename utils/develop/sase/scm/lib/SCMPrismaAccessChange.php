@@ -1109,7 +1109,7 @@ class SCMPrismaAccessChange
             'snippets' => (array)$this->readData($dir . "/config/02_snippets.json"), 'objects' => array() );
         foreach( $m['endpoints'] as $ep )
             if( $ep['area'] == SCMPrismaAccessExport::AREA_CONFIG && isset($ep['container']) && $ep['status'] == 'ok' )
-                $live['objects'][ $ep['name'] . "|" . $ep['container_kind'] . "|" . $ep['container'] ] = (array)SCMInheritedProfiles::ofExport( $dir, $ep['file'], $this->readData( $dir . "/" . $ep['file'] ) );
+                $live['objects'][ $ep['name'] . "|" . $ep['container_kind'] . "|" . $ep['container'] ] = (array)SCMInheritedObjects::ofExport( $dir, $ep['file'], $this->readData( $dir . "/" . $ep['file'] ) );
         return $live;
     }
 

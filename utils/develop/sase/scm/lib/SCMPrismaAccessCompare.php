@@ -326,7 +326,7 @@ class SCMPrismaAccessCompare
         $content = json_decode( file_get_contents($path), TRUE );
         $data = is_array($content) && array_key_exists('data', $content) ? $content['data'] : null;
         // crypto profiles: the copies of an inherited profile (older export) are no difference
-        $data = SCMInheritedProfiles::ofExport( $dir, $file, $data );
+        $data = SCMInheritedObjects::ofExport( $dir, $file, $data );
         // security profiles: sections of the internal UI API (config/internal/<type>.json, scm_pa_export.php) as
         // field '_internal' of the object (matched by id = @uuid, meta data removed) - compared like a field
         if( is_array($data) && preg_match('#^config/(folders|snippets|devices)/[^/]+/\d+_(.+)\.json$#', $file, $m)

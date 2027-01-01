@@ -247,7 +247,7 @@ require_once $basedir . '/misc-classes/PluginPackage.php';
 PluginPackage::bootFromEnv();
 require_once $basedir . '/misc-classes/SCMCommon.php';
 require_once $basedir . '/misc-classes/SCMInternalProfile.php';
-require_once $basedir . '/misc-classes/SCMInheritedProfiles.php';
+require_once $basedir . '/misc-classes/SCMInheritedObjects.php';
 require_once $basedir . '/misc-classes/VariableUses.php';
 require_once $basedir . '/misc-classes/ReachedDevices.php';
 require_once $basedir . '/misc-classes/GroupPath.php';

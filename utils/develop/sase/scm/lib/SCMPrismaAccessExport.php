@@ -3045,7 +3045,7 @@ class SCMPrismaAccessExport
     public $noConfigFolders = array();
 
     /** config types queried for every container also in leaf mode (per folder overrides hide the parent value) */
-    // crypto profiles: no answer names the owner of an inherited one (SCMInheritedProfiles) - only the answers of the folders
+    // crypto profiles: no answer names the owner of an inherited one (SCMInheritedObjects) - only the answers of the folders
     // in between show where it starts; the count check can not tell
     const CONFIG_ALL_MODE_TYPES = array( 'variables', 'ike-crypto-profiles', 'ipsec-crypto-profiles' );
 
@@ -4040,7 +4040,9 @@ class SCMPrismaAccessExport
                         {
                             //no owner field: kept at the queried container (cannot be attributed)
                             $ownerKey = $qkey;
-                            $namesByOwner[self::NO_OWNER][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . ( isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) ) ) ] = true;
+                            // ( a firewall inherits without naming the owner: nothing every folder sees )
+                            if( $class !== 'device' )
+                                $namesByOwner[self::NO_OWNER][ isset($obj['name']) && is_scalar($obj['name']) ? "n:" . $obj['name'] : "i:" . ( isset($obj['id']) ? (string)$obj['id'] : md5( json_encode($obj) ) ) ] = true;
                             if( $mode == 'leaf' )
                                 $this->configWarn( "config " . $name . ": object without folder / snippet field in the answer for " . $qkey . " - stored there" );
                         }
@@ -4099,27 +4101,6 @@ class SCMPrismaAccessExport
                         if( !isset($notExportedIds[$owner][$name]) || $notExportedIds[$owner][$name] < $n )
                             $notExportedIds[$owner][$name] = $n;
                     unset( $result );
-                }
-            }
-
-            // IKE / IPsec crypto profiles: the answers name the folder that was asked as owner - a profile of a folder above
-            // or of a snippet is inherited (SCMInheritedProfiles)
-            if( in_array( $type['name'], SCMInheritedProfiles::TYPES, TRUE ) )
-            {
-                $held = array();
-                foreach( $collected as $ck => $byName )
-                    $held[$ck] = $byName[$type['name']]['objects'] ?? array();
-                $above = function( $name ) use ( $folderInfo ) {
-                    $out = array();
-                    foreach( $folderInfo[$name]['inheritance_chain'] ?? array() as $level )
-                        if( $level['kind'] === 'folder' && $level['name'] !== $name )
-                            $out[] = $level['name'];
-                    return $out;
-                };
-                foreach( SCMInheritedProfiles::inherited( $held, $above ) as $ck => $s )
-                {
-                    $collected[$ck][$type['name']]['objects'] = SCMInheritedProfiles::own( $held[$ck], $s );
-                    $collected[$ck][$type['name']]['inherited'] = ( $collected[$ck][$type['name']]['inherited'] ?? 0 ) + count( $s );
                 }
             }
 
@@ -4251,6 +4232,7 @@ class SCMPrismaAccessExport
                 PH::print_stdout( " - [config] sync: referred to, but not in the base export (not in the scope it was read with) - not read: " . implode( ", ", array_keys($notInBase) ) );
             $this->configStats['followed_not_in_base'] = array_keys( $notInBase );
         }
+        $this->leaveOutInherited( $folderInfo );
         //the types run at the same time: the time of a group is its share of the API queries
         $seconds = microtime(TRUE) - $typesStart;
         foreach( isset($this->configStats['by_group']) ? $this->configStats['by_group'] : array() as $g => $v )
@@ -4777,6 +4759,54 @@ class SCMPrismaAccessExport
             if( !isset($covered[$ck]) )
                 $plan[] = array( 'container' => $c, 'covers' => array( $ck ) );
         return $plan;
+    }
+
+    /**
+     * what a folder or firewall only inherits is no object of it: the copies the answers held without naming the owner are
+     * taken out of its files (SCMInheritedObjects) - for every type, when all types are read
+     */
+    private function leaveOutInherited( array $folderInfo )
+    {
+        $byType = array();
+        $keyOf = array();
+        foreach( $this->results as $key => $r )
+            if( $r['meta']['area'] === self::AREA_CONFIG && isset( $r['meta']['container'] ) && is_array( $r['data'] ) )
+            {
+                $c = $r['meta']['container_kind'] . ":" . $r['meta']['container'];
+                $byType[$r['meta']['name']][$c] = $r['data'];
+                $keyOf[$r['meta']['name']][$c] = $key;
+            }
+        $subs = array();
+        foreach( array( 'layer2-subinterfaces', 'layer3-subinterfaces' ) as $t )
+            foreach( $byType[$t] ?? array() as $c => $list )
+                $subs[$c] = array_merge( $subs[$c] ?? array(), $list );
+        $above = function( $name ) use ( $folderInfo ) {
+            $out = array();
+            foreach( $folderInfo[$name]['inheritance_chain'] ?? array() as $level )
+                if( $level['kind'] === 'folder' && $level['name'] !== $name )
+                    $out[] = $level['name'];
+            return $out;
+        };
+        $all = array();
+        foreach( $byType as $name => $held )
+            foreach( SCMInheritedObjects::inherited( (string)$name, $held, $above, $subs ) as $c => $which )
+            {
+                $key = $keyOf[$name][$c];
+                $data = array_values( array_diff_key( $held[$c], $which ) );
+                $this->results[$key]['data'] = $data;
+                $this->results[$key]['meta']['count'] = count( $data );
+                $this->configStats['containers'][$c][$name] = count( $data );
+                $this->configStats['owned'][$name] -= count( $which );
+                $all[$name] = ( $all[$name] ?? 0 ) + count( $which );
+                $file = $this->results[$key]['meta']['file'];
+                $j = json_decode( (string)file_get_contents( $this->exportDir . "/" . $file ), TRUE );
+                $j['inherited_skipped'] = (int)( $j['inherited_skipped'] ?? 0 ) + count( $which );
+                $j['data'] = $data;
+                $this->writeJson( $file, $j );
+            }
+        $this->configStats['inherited_copies'] = $all;
+        if( count( $all ) )
+            PH::print_stdout( " - [config] inherited from a folder above, not written again below it: " . array_sum( $all ) . " object(s) of " . count( $all ) . " type(s)" );
     }
 
     /** @var array statistics of exportConfig() */
