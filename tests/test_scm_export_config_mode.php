@@ -38,6 +38,10 @@ class StandInSCMConnector
     public static $notAllowedType = null;
     /** type whose queries all answer HTTP 500 */
     public static $serverErrorType = null;
+    /** only this number of them, then the type answers (null: all) */
+    public static $serverErrorCount = null;
+    /** the firewall 007000000000001 (folder of the type on-prem below ngfw-shared) exists and answers every type */
+    public static $firewall = FALSE;
     /** the first services query answers once with HTTP 429 (retried by the connector) */
     public static $rateLimitOnce = FALSE;
 
@@ -46,6 +50,8 @@ class StandInSCMConnector
         $f = self::FOLDERS;
         if( self::$hidden )
             $f[] = array( 'id' => 'pa', 'name' => 'PA', 'parent' => 'All', 'type' => 'container', 'snippets' => array( 'HD' ) );
+        if( self::$firewall )
+            $f[] = array( 'id' => 'fw1', 'name' => '007000000000001', 'parent' => 'ngfw-shared', 'type' => 'on-prem' );
         for( $i = 1; $i <= self::$sites; $i++ )
             $f[] = array( 'id' => 'site' . $i, 'name' => 'SITE-' . $i, 'parent' => 'ngfw-shared', 'type' => 'container' );
         return $f;
@@ -101,7 +107,9 @@ class StandInSCMConnector
             return $this->answer( self::$hidden ? array_merge( self::SNIPPETS, array( array( 'id' => 'n2', 'name' => 'HD' ) ) ) : self::SNIPPETS, $limit );
         if( $path === '/config/setup/v1/devices' )
             return $this->answer( array(), $limit );
-        if( self::$serverErrorType !== null && basename( $path ) === self::$serverErrorType )
+        if( self::$serverErrorType !== null && basename( $path ) === self::$serverErrorType
+            && !( self::$firewall && ( $q['folder'] ?? '' ) === '007000000000001' )
+            && ( self::$serverErrorCount === null || self::$serverErrorCount-- > 0 ) )
             return array( 'http_code' => 500, 'data' => null, 'total' => null, 'is_list' => FALSE, 'raw' => null,
                 'errors' => array( array( 'code' => 'E500', 'message' => 'Internal Server Error' ) ) );
         if( self::$notAllowedType !== null && basename( $path ) === self::$notAllowedType && isset( $q['folder'] ) )
@@ -159,7 +167,9 @@ $run = function( $mode, $label, $types = array( 'services' ), $parallel = 1 ) us
     $opt = $e->configOptions;
     $opt['types'] = $types;
     $opt['internal'] = FALSE;
+    $opt['devices'] = StandInSCMConnector::$firewall;
     $opt['parallel'] = $parallel;
+    $e->configServerErrorWait = 0;
     if( $mode !== null )
         $opt['mode'] = $mode;
     $e->configOptions = $opt;
@@ -245,15 +255,64 @@ $err = $run( null, 'server-error', array( 'addresses' ) );
 StandInSCMConnector::$sites = 0;
 StandInSCMConnector::$serverErrorType = null;
 $addrQueries = count( array_filter( $err['queried'], function( $u ) { return strpos( $u[0], '/addresses?' ) !== FALSE; } ) );
-eq( $addrQueries <= SCMPrismaAccessExport::CONFIG_SERVER_ERROR_ABORT + 2, TRUE, 'HTTP 500 in every folder: about the first 8 queries are sent, not all 13 (' . $addrQueries . ')' );
-eq( $err['stats']['server_error_types']['addresses'] ?? null, array( 'http_code' => 500, 'queried' => 8, 'not_queried' => 5 ),
-    'HTTP 500: statistics (8 queried, 5 of 13 leaf / snippet queries not sent)' );
-eq( strpos( $err['out'], '! the first 8 queries answered HTTP 500 - 5 container(s) not queried' ) !== FALSE, TRUE, 'HTTP 500: console line' );
-ob_start(); $err['export']->writeManifest( 'test' ); ob_end_clean();
+eq( $addrQueries < 13, TRUE, 'HTTP 500 in every folder: not all 13 queries are sent (' . $addrQueries . ')' );
+$se = $err['stats']['server_error_types']['addresses'] ?? array();
+eq( $se['asked_again'] ?? null, array( 'folder' => 500, 'snippet' => 500 ), 'HTTP 500: a folder and a snippet asked again before the type is given up' );
+eq( ( $se['queried'] ?? 0 ) + ( $se['not_queried'] ?? 0 ), 13, 'HTTP 500: statistics - sent and not sent are the 13 leaf / snippet queries' );
+eq( strpos( $err['out'], '! the first 8 queries answered HTTP 500, asked again after 0 s (folder: HTTP 500, snippet: HTTP 500) - ' . $se['not_queried'] . ' container(s) not queried' ) !== FALSE, TRUE, 'HTTP 500: console line' );
+ob_start(); $mf = $err['export']->writeManifest( 'test' ); ob_end_clean();
+$own = array_filter( $mf['endpoints'], function( $e ) { return $e['name'] === 'addresses'; } );
+eq( array( $mf['errors'] + $mf['not_queried'], $mf['errors'] ), array( count( $own ), $se['queried'] ), 'HTTP 500: errors = queries sent that failed, the containers left out are counted as not_queried' );
+eq( count( array_filter( $own, function( $e ) { return $e['status'] !== 'error'; } ) ), 0, 'HTTP 500: a container left out keeps the status error (no data, compare / sync leave it out)' );
 $cl = (string)file_get_contents( $err['export']->exportDir . '/MIGRATION_CHECKLIST.md' );
-eq( strpos( $cl, 'Types answering with a server error' ) !== FALSE && strpos( $cl, 'addresses: HTTP 500 (8 queried, 5 container(s) not queried)' ) !== FALSE, TRUE,
+eq( strpos( $cl, 'Types answering with a server error' ) !== FALSE && strpos( $cl, 'addresses: HTTP 500 (' . $se['queried'] . ' queried, ' . $se['not_queried'] . ' container(s) not queried), asked again: folder, snippet' ) !== FALSE, TRUE,
     'HTTP 500: one checklist item per type' );
 eq( strpos( $cl, 'Endpoints failed during export' ), FALSE, 'HTTP 500: the endpoints of that type are not listed one by one as failed' );
+
+// a short fault: the first 8 answers are HTTP 500, then the type answers - everything is read, one type after the other and in parallel
+StandInSCMConnector::$sites = 10;
+StandInSCMConnector::$serverErrorType = 'services';
+foreach( array( 1, 16 ) as $parallel )
+{
+    StandInSCMConnector::$serverErrorCount = 8;
+    $sf = $run( null, 'short-fault-' . $parallel, array( 'services' ), $parallel );
+    $complete( $sf, 'short fault, parallel ' . $parallel );
+    eq( $sf['stats']['server_error_types'] ?? array(), array(), 'short fault, parallel ' . $parallel . ': type not given up' );
+    ob_start(); $mf = $sf['export']->writeManifest( 'test' ); ob_end_clean();
+    eq( array( $mf['errors'], $mf['not_queried'] ), array( 0, 0 ), 'short fault, parallel ' . $parallel . ': no failed endpoint left' );
+}
+// … whatever the number of failed answers is: nothing is missing
+$bad = array();
+$askedAgain = 0;
+foreach( array( 1, 16 ) as $parallel )
+    for( $n = 1; $n <= 20; $n++ )
+    {
+        StandInSCMConnector::$serverErrorCount = $n;
+        $sf = $run( null, 'fault-' . $parallel . '-' . $n, array( 'services' ), $parallel );
+        ob_start(); $mf = $sf['export']->writeManifest( 'test' ); ob_end_clean();
+        if( strpos( $sf['out'], 'answers - the type is read' ) !== FALSE )
+            $askedAgain++;
+        if( isset( $sf['stats']['server_error_types']['services'] ) )
+            continue;   // the queries asked again failed as well: given up, reported
+        if( $mf['errors'] + $mf['not_queried'] > 0 || $sf['names']( 'folder', 'RULES' ) !== array( 'svc-b', 'svc-dup', 'svc-r' )
+            || $sf['names']( 'folder', 'OBJ' ) !== array( 'svc-a', 'svc-b' ) || $sf['names']( 'folder', 'All' ) !== array( 'svc-all' )
+            || $sf['names']( 'snippet', 'SN' ) !== array( 'svc-dup', 'svc-sn' ) || $sf['names']( 'folder', 'OTHER' ) !== array( 'svc-o' ) )
+            $bad[] = $parallel . '/' . $n;
+    }
+eq( $bad, array(), 'short fault of 1 to 20 answers: export complete' );
+eq( $askedAgain > 0, TRUE, 'short fault: the type answers when it is asked again (' . $askedAgain . ' of the 40 runs)' );
+// folders and snippets answer HTTP 500, the firewall answers: the type is not given up, the answer of the firewall is kept
+StandInSCMConnector::$serverErrorType = 'addresses';
+StandInSCMConnector::$serverErrorCount = null;
+StandInSCMConnector::$firewall = TRUE;
+$fw = $run( null, 'firewall-answers', array( 'addresses' ) );
+StandInSCMConnector::$firewall = FALSE;
+StandInSCMConnector::$sites = 0;
+StandInSCMConnector::$serverErrorType = null;
+eq( $fw['stats']['server_error_types'] ?? array(), array(), 'only the firewall answers: type not given up' );
+ob_start(); $mf = $fw['export']->writeManifest( 'test' ); ob_end_clean();
+eq( array_values( array_map( function( $e ) { return $e['container']; }, array_filter( $mf['endpoints'], function( $e ) { return $e['name'] === 'addresses' && $e['status'] === 'ok'; } ) ) ),
+    array( '007000000000001' ), 'only the firewall answers: its answer is exported' );
 
 // a type not allowed in the deepest folders: the folders above them are not queried directly either
 StandInSCMConnector::$notAllowedType = 'addresses';

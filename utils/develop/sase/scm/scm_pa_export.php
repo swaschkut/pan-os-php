@@ -341,8 +341,17 @@ if( count($manifest['unavailable']) > 0 )
     PH::print_stdout( " - not available (licence / permission): " . implode(", ", $manifest['unavailable']) );
 $actions = array_filter( $manifest['migration_checklist'], function($i){ return $i['status'] == 'action_required'; } );
 PH::print_stdout( " * MIGRATION_CHECKLIST.md: " . count($actions) . " action(s) required, " . count($manifest['migration_checklist']) . " item(s)" );
+$serverErrorTypes = !empty($manifest['config']['server_error_types']) ? $manifest['config']['server_error_types'] : array();
+if( count($serverErrorTypes) > 0 )
+{
+    $codes = array_unique( array_column($serverErrorTypes, 'http_code') );
+    sort( $codes );
+    PH::print_stdout( PH::boldText(" x " . count($serverErrorTypes) . " type(s) answer with a server error (HTTP " . implode(" / ", $codes) . "), not exported: " . implode(", ", array_keys($serverErrorTypes)) ) );
+}
 if( $manifest['errors'] > 0 )
     PH::print_stdout( PH::boldText(" x " . $manifest['errors'] . " endpoint(s) failed - see manifest.json") );
+if( $manifest['not_queried'] > 0 )
+    PH::print_stdout( "   " . $manifest['not_queried'] . " endpoint(s) not queried (types with a server error) - data can be missing there" );
 PH::print_stdout( " * done: " . $dir );
 
 PH::print_stdout();

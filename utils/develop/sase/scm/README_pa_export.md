@@ -430,10 +430,16 @@ others; `config.by_group` holds the share of each group in the whole time.
 HTTP 429 (rate limit): the export lowers `config-parallel` once to 8 for the rest of the run (console `! HTTP 429 …`,
 warning, `manifest.json` → `config.parallel_lowered`); lower it further by hand if 429 answers stay frequent.
 A type whose first 8 queries all answer HTTP 5xx (on some tenants route-access-lists, route-prefix-lists and the device
-setting types answer HTTP 500 in every folder) is not queried any further: console `! the first 8 queries answered
-HTTP 500 - N container(s) not queried`, `manifest.json` → `config.server_error_types`, one checklist item "Types
-answering with a server error" instead of one failed endpoint per container. Read such a type again later with
-`config-types=<type>`. Until a type answered once, its queries are fetched in chunks of 8.
+setting types answer HTTP 500 in every folder) is asked again after 5 seconds: one folder, one snippet, one firewall. If
+one of them answers, the type is read as usual; if none does, the other containers are not queried: console `! the first
+8 queries answered HTTP 500, asked again after 5 s (folder: HTTP 500, …) - N container(s) not queried`, `manifest.json` →
+`config.server_error_types`, one checklist item "Types answering with a server error" instead of one failed endpoint per
+container. Read such a type again later with `config-types=<type>`. Until a type answered once, its queries are fetched in
+chunks of 8. A type that answers for some containers and with HTTP 5xx for others: the failed queries are sent once more at
+the end of the type.
+End of the export: `N type(s) answer with a server error (HTTP 500), not exported: …`; `N endpoint(s) failed` counts the
+queries sent that failed (`manifest.json` → `errors`), `N endpoint(s) not queried` the containers left out
+(`not_queried`; the endpoint has the status `error` and `not_queried: true` - data can be missing there).
 A type that is not available in the deepest folders (HTTP 401/403/404, type not allowed in the folder - e.g.
 `qos-profiles` in the Prisma Access folders) is not asked directly in the folders above them either (console `N folder(s)
 not queried: the type is not available in the folders below them`; measured: 28 such queries cost 250 s and found

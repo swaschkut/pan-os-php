@@ -2202,7 +2202,9 @@ class SCMPrismaAccessExport
             'ip_mapping' => count($mappingSummary) > 0 ? $mappingSummary : null,
             'secret_lists' => count($secretStats) > 0 ? $secretStats : null,
             'import_hints' => $this->collectImportHints(),
-            'errors' => count( array_filter($endpoints, function($e){ return isset($e['status']) && $e['status'] == 'error'; }) ),
+            //queries sent that failed; containers left out after a type was given up (status error as well: no data): not_queried
+            'errors' => count( array_filter($endpoints, function($e){ return isset($e['status']) && $e['status'] == 'error' && empty($e['not_queried']); }) ),
+            'not_queried' => count( array_filter($endpoints, function($e){ return !empty($e['not_queried']); }) ),
             'unavailable' => self::unavailableList( $endpoints ),
         );
         $this->manifest['migration_checklist'] = $this->buildMigrationChecklist( $this->manifest );
@@ -3824,10 +3826,38 @@ class SCMPrismaAccessExport
                 $leafState = array( 'totals' => array(), 'checked' => array(), 'direct' => array(), 'differs' => array() );
                 $typeOk = 0;                 // successful queries of this type / position
                 $typeServerError = 0;        // queries answered with HTTP 5xx
+                $serverErrorQueries = array(); // these queries
+                $serverErrorChecked = false; // asked again before the type was given up
+                $serverErrorResent = false;
+                //queries sent again: their first failure does not count
+                $forget = function( $sentAgain ) use ( &$collected, $name, &$posQueries ) {
+                    foreach( $sentAgain as $qi )
+                    {
+                        $sk = $posQueries[$qi]['container']['kind'] . ":" . $posQueries[$qi]['container']['name'];
+                        if( isset($collected[$sk][$name]['status']) )
+                            $collected[$sk][$name]['status'] = array_values( array_diff( $collected[$sk][$name]['status'], array( 'error' ) ) );
+                        unset( $collected[$sk][$name]['errors'] );
+                    }
+                };
                 while( TRUE )
                 {
                     if( count($queue) == 0 )
                     {
+                        //HTTP 5xx for some containers of a type that answers for others: these queries once more at the end
+                        if( $typeOk > 0 && !$serverErrorResent && count($serverErrorQueries) > 0 )
+                        {
+                            $serverErrorResent = true;
+                            $this->configSay( "     " . count($serverErrorQueries) . " quer" . ( count($serverErrorQueries) == 1 ? "y" : "ies" ) . " answered with a server error: sent again, the type answers for other containers" );
+                            $this->configWait( $this->configServerErrorWait );
+                            $forget( $serverErrorQueries );
+                            foreach( $serverErrorQueries as $qi )
+                            {
+                                $queue[] = $qi;
+                                $restUrls[$qi] = $jobs[$qi]['url'];
+                            }
+                            $serverErrorQueries = array();
+                            continue;
+                        }
                         //leaf: every folder in between that no query read directly - complete if the count of its
                         //answer is the number of names of its scopes read so far, otherwise queried directly
                         if( !$leafCheckDone )
@@ -3944,27 +3974,105 @@ class SCMPrismaAccessExport
                         $deviceParam[$c['name']] = 'folder';
 
                     if( $result['errors'] !== null && $result['http_code'] >= 500 )
+                    {
                         $typeServerError++;
+                        $serverErrorQueries[] = $i;
+                    }
                     if( $result['errors'] === null )
                         $typeOk++;
-                    //the first queries of this type all answered HTTP 5xx: the others would answer the same - not
-                    //queried any more (one finding per type instead of one error per container)
-                    if( $typeOk == 0 && $typeServerError >= self::CONFIG_SERVER_ERROR_ABORT && count($queue) > 0 )
+                    //the first queries of this type all answered HTTP 5xx: before the others are left out, a folder, a
+                    //snippet and a firewall are asked again after a short wait (the first queries run at the same time - a
+                    //short fault of the API meets all of them)
+                    if( $typeOk == 0 && !$serverErrorChecked && $typeServerError >= self::CONFIG_SERVER_ERROR_ABORT
+                        && count( array_filter( $prefetched, function( $p ){ return $p['errors'] === null; } ) ) == 0 )
                     {
+                        $serverErrorChecked = true;
+                        $again = array();
+                        foreach( array_merge( $queue, $serverErrorQueries ) as $qi )
+                            if( !isset($again[$jobs[$qi]['class']]) && !isset($prefetched[$qi]) && !isset($unavailable[$type['name'] . "|" . $jobs[$qi]['class']]) )
+                                $again[$jobs[$qi]['class']] = $qi;
+                        //a class whose only query is answered already, its answer not processed yet: asked again as well
+                        foreach( $queue as $qi )
+                            if( !isset($again[$jobs[$qi]['class']]) && isset($prefetched[$qi]) && $prefetched[$qi]['http_code'] >= 500 )
+                                $again[$jobs[$qi]['class']] = $qi;
+                        $this->configWait( $this->configServerErrorWait );
+                        $againUrls = array();
+                        foreach( $again as $qi )
+                            $againUrls[$qi] = $jobs[$qi]['url'];
+                        $answers = $this->fetchConfigQueries( $againUrls );
+                        $answered = null;
+                        foreach( $again as $qi )
+                        {
+                            //sent a second time (the others are counted when their answer is processed)
+                            if( !in_array( $qi, $queue, TRUE ) )
+                            {
+                                $this->configStats['queries']++;
+                                $typeQueries++;
+                            }
+                            //firewall: "folder=<serial>" refused, "device=<serial>" is the other spelling
+                            if( $jobs[$qi]['class'] === 'device' && $answers[$qi]['errors'] !== null && in_array($answers[$qi]['http_code'], array(400, 404), TRUE)
+                                && strpos( $jobs[$qi]['url'], "?folder=" ) !== FALSE )
+                            {
+                                $altUrl = str_replace( "?folder=", "?device=", $jobs[$qi]['url'] );
+                                $alt = $this->connector->getSCMResourceAll( $altUrl );
+                                $this->configStats['queries']++;
+                                $typeQueries++;
+                                if( $alt['errors'] === null )
+                                {
+                                    $deviceParam[$posQueries[$qi]['container']['name']] = 'device';
+                                    $jobs[$qi]['url'] = $altUrl;
+                                    $answers[$qi] = $alt;
+                                }
+                            }
+                            if( $answers[$qi]['errors'] === null && $answered === null )
+                                $answered = $posQueries[$qi]['container']['kind'] . ":" . $posQueries[$qi]['container']['name'];
+                        }
+                        if( $answered !== null )
+                        {
+                            //the type answers: everything is read (the failed queries are sent again at the end)
+                            $this->configSay( "     the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . ", asked again " . $answered . " answers - the type is read" );
+                            $forget( array_values( array_diff( $again, $queue ) ) );
+                            foreach( $again as $qi )
+                            {
+                                if( !in_array( $qi, $queue, TRUE ) )
+                                    $queue[] = $qi;
+                                $prefetched[$qi] = $answers[$qi];
+                                unset( $restUrls[$qi] );
+                            }
+                            $serverErrorQueries = array_values( array_diff( $serverErrorQueries, $again ) );
+                            //an answer first: the queries after it are fetched in full chunks
+                            usort( $queue, function( $x, $y ) use( $prefetched ){
+                                return ( isset($prefetched[$y]) && $prefetched[$y]['errors'] === null ? 1 : 0 ) - ( isset($prefetched[$x]) && $prefetched[$x]['errors'] === null ? 1 : 0 ); } );
+                            continue;
+                        }
+                        $rest = array();
                         $skippedNow = 0;
                         foreach( $queue as $qi )
                         {
+                            //answered already, or asked again just now: its own answer counts
+                            if( in_array( $qi, $again, TRUE ) )
+                                $prefetched[$qi] = $answers[$qi];
+                            if( isset($prefetched[$qi]) )
+                            {
+                                $rest[] = $qi;
+                                unset( $restUrls[$qi] );
+                                continue;
+                            }
                             $sq = $posQueries[$qi];
                             $sk = $sq['container']['kind'] . ":" . $sq['container']['name'];
                             $collected[$sk][$name]['status'][] = 'error';
                             $collected[$sk][$name]['errors'][] = "not queried: the first " . $typeServerError . " queries of this type answered HTTP " . $result['http_code'];
-                            unset( $restUrls[$qi], $prefetched[$qi] );
+                            unset( $restUrls[$qi] );
                             $skippedNow++;
                         }
-                        $queue = array();
+                        $queue = $rest;
                         $leafCheckDone = true;
-                        $this->configStats['server_error_types'][$name] = array( 'http_code' => $result['http_code'], 'queried' => $typeServerError, 'not_queried' => $skippedNow );
-                        $this->configSay( "     ! the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . " - " . $skippedNow . " container(s) not queried (type answers with a server error)" );
+                        $asked = array();
+                        foreach( $again as $class => $qi )
+                            $asked[ $class === 'device' ? 'firewall' : $class ] = $answers[$qi]['http_code'];
+                        $this->configStats['server_error_types'][$name] = array( 'http_code' => $result['http_code'], 'queried' => $typeServerError + count($rest), 'asked_again' => $asked, 'not_queried' => $skippedNow );
+                        $this->configSay( "     ! the first " . $typeServerError . " queries answered HTTP " . $result['http_code'] . ", asked again after " . $this->configServerErrorWait . " s ("
+                            . implode( ", ", array_map( function( $k, $v ){ return $k . ": HTTP " . $v; }, array_keys($asked), $asked ) ) . ") - " . $skippedNow . " container(s) not queried (type answers with a server error)" );
                     }
                     if( $result['errors'] !== null )
                     {
@@ -3989,6 +4097,7 @@ class SCMPrismaAccessExport
                         //are queried directly at the end if no other query covers them
                         $collected[$qkey][$name]['status'][] = $status;
                         $collected[$qkey][$name]['errors'][] = $url . ": " . $msg;
+                        $collected[$qkey][$name]['sent'] = true;
                         //per covered container: 'unavailable' while every failed query that covers it answered "not
                         //available" (401/403/404, type not allowed in the folder), 'error' as soon as one failed otherwise
                         foreach( $q['covers'] as $ck )
@@ -4158,6 +4267,10 @@ class SCMPrismaAccessExport
                         $result = array( 'http_code' => 404, 'errors' => array( array( 'message' => 'unavailable' . ( isset($unavailable[$type['name'] . "|" . ( $c['kind'] == 'snippet' ? 'snippet' : ( $c['device'] ? 'device' : 'folder' ) )]) ? ' (first answer for ' . $unavailable[$type['name'] . "|" . ( $c['kind'] == 'snippet' ? 'snippet' : ( $c['device'] ? 'device' : 'folder' ) )] . ')' : '' ) ) ) );
                     else
                         $result = array( 'http_code' => 0, 'errors' => array( array( 'message' => count($statuses) == 0 ? 'not covered by a query' : implode("; ", array_slice( isset($info['errors']) ? $info['errors'] : array(), 0, 3 )) ) ) );
+
+                    //status error without a query of its own (the type was given up): counted apart from the failed queries
+                    if( $result['http_code'] === 0 && empty($info['sent']) )
+                        $endpoint['not_queried'] = true;
 
                     $owned = $result['errors'] === null ? ( isset($info['objects']) ? $info['objects'] : array() ) : null;
                     $file = $a . "/" . $c['kind'] . "s/" . self::slug($c['name']) . "/" . sprintf("%02d", $type['order']) . "_" . $name . ".json";
@@ -4371,6 +4484,22 @@ class SCMPrismaAccessExport
     /** config area: a type whose first queries all answer HTTP 5xx is not queried further (e.g. the device setting
      *  types of a tenant that answers HTTP 500 in every folder) */
     const CONFIG_SERVER_ERROR_ABORT = 8;
+
+    /** @var int config area: seconds before such a type is asked again (one folder, one snippet, one firewall) - given up only
+     *  if none of them answers */
+    public $configServerErrorWait = 5;
+
+    /** waits; the types read at the same time go on meanwhile (fiber of configTypesParallel()) */
+    private function configWait( $seconds )
+    {
+        $until = microtime(TRUE) + $seconds;
+        while( microtime(TRUE) < $until )
+        {
+            usleep( 20000 );
+            if( $this->configTypesRunning > 1 && Fiber::getCurrent() !== null )
+                Fiber::suspend();
+        }
+    }
 
     /** @var int HTTP 429 answers of the connector seen by the config area */
     private $rateLimitSeen = 0;
@@ -5262,9 +5391,10 @@ class SCMPrismaAccessExport
         {
             $lines = array();
             foreach( $serverErrorTypes as $t => $se )
-                $lines[] = $t . ": HTTP " . $se['http_code'] . " (" . $se['queried'] . " queried, " . $se['not_queried'] . " container(s) not queried)";
+                $lines[] = $t . ": HTTP " . $se['http_code'] . " (" . $se['queried'] . " queried, " . $se['not_queried'] . " container(s) not queried)"
+                    . ( !empty($se['asked_again']) ? ", asked again: " . implode( ", ", array_keys($se['asked_again']) ) : "" );
             $add( 'config_server_error_types', 'check', self::AREA_CONFIG, 'Types answering with a server error',
-                'the first queries of these types all answered HTTP 5xx - the other containers were not queried (an API problem of the tenant or of the type, e.g. device settings; run again later or with config-types=<type> to read them)',
+                'the first queries of these types all answered HTTP 5xx, a folder / snippet / firewall asked again after a short wait as well - the other containers were not queried (an API problem of the tenant or of the type, e.g. device settings; run again later or with config-types=<type> to read them)',
                 $lines );
         }
         $failedEndpoints = array_filter( $manifest['endpoints'], function($e) use( $serverErrorTypes ){
