@@ -658,6 +658,8 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* SCM | XML file (also every version in the config viewer): the rules of a folder that overrides a zone were bound to the zone of the same name of a folder above (or of a snippet attached there) - the zones of a folder are loaded before its rules now, as in=scm-export:// has it. where used / references, filter is.unused, actions delete (a used zone was deleted) and name-rename (the rule of the folder kept the old name; renaming the zone above changed it)
+  test: tests/test_scm_folder_zone_override.php
 * in=scm-export:// / in=scm-api:// with a type that does not load the tags (type=securityprofile, ...) | a tag a rule names was made a new tag in the folder of the rule - saved with out=, and a tag to create in the change request of type=scm-xml-to-change (e.g. after custom-url-category-add-member on a full export). Now a placeholder, as from an XML file (TagStore::findOrCreateWhileLoading); the rules keep their tags
   test: tests/test_scm_tag_placeholder.php
 * type=scm-xml-to-change / scm-changes | changes in the folder of a Prisma Access deployment (Mobile Users, Mobile Users Explicit Proxy, Remote Networks, Service Connections) were taken for changes of a firewall: scm-xml-to-change put all of them under not_imported, scm-changes wrote requests with "device": "Mobile Users". Now "folder": "Mobile Users", as the SCM API has it. The folder itself is never created or moved (a warning); changed rules of these folders are still not sent (a warning: the XML has one rulebase for them, without pre / post). scm-xml-to-change: an object only a rule / group of such a folder or of a firewall still names is not deleted

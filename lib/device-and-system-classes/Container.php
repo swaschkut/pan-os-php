@@ -833,6 +833,31 @@ class Container
         // End of SSL_TLSServiceProfile objects extraction
 
 
+        //
+        // Extract network related configs
+        //
+        //Todo: 20250101 - can network part be moved after vsys reading ?? - virutalsystem reading interfaces, must be done later to get address references
+        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
+        if( $tmp !== FALSE )
+        {
+            if( $debugLoadTime )
+                PH::print_DEBUG_loadtime("network");
+            $this->network->load_from_domxml($tmp);
+            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
+            $this->network->load_from_domxml_2($tmp);
+        }
+
+        //
+        // Extract Zone objects (SCM: every folder and snippet can hold zones; after the network part, so
+        // interfaces and zone protection profiles are known) - before the rules, as in Snippet / DeviceCloud /
+        // DeviceOnPrem: a rule of a folder that overrides a zone took the zone of the same name further up
+        //
+        $tmp = DH::findFirstElement('zone', $xml);
+        if( $tmp !== FALSE )
+            $this->zoneStore->load_from_domxml($tmp);
+        // End of Zone objects extraction
+        //
+
         if( $debugLoadTime )
             PH::print_DEBUG_loadtime("pre-/post-rulebase");
         //
@@ -1218,30 +1243,6 @@ class Container
         $this->appStore->nestedPointOfView();
 
         #$this->securityProfileGroupStore->nes
-
-        //
-        // Extract network related configs
-        //
-        //Todo: 20250101 - can network part be moved after vsys reading ?? - virutalsystem reading interfaces, must be done later to get address references
-        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
-        if( $tmp !== FALSE )
-        {
-            if( $debugLoadTime )
-                PH::print_DEBUG_loadtime("network");
-            $this->network->load_from_domxml($tmp);
-            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
-            $this->network->load_from_domxml_2($tmp);
-        }
-
-        //
-        // Extract Zone objects (SCM: every folder and snippet can hold zones; after the network part, so
-        // interfaces and zone protection profiles are known)
-        //
-        $tmp = DH::findFirstElement('zone', $xml);
-        if( $tmp !== FALSE )
-            $this->zoneStore->load_from_domxml($tmp);
-        // End of Zone objects extraction
-        //
     }
 
     public function &getXPath()
