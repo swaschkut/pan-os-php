@@ -24,6 +24,15 @@ on Panorama and in Strata Cloud Manager (SCM). One implementation for all of the
   URLs) is skipped with a message.
 * Entries are written as PAN-OS keeps them: `http://` / `https://` removed, the host in lower case (the path stays as
   it is), no duplicates. Lines that are no URL entry (spaces inside, control characters) are reported and skipped.
+* The log of `custom-url-category-add-member` names every added entry and every duplicate that was not added, with the
+  reason, and ends with the numbers (`shadow-json`: `added`, `duplicates`):
+
+  ```
+  - added: new.example.com
+  - duplicate, not added: old.example.com (already in the category)
+  - duplicate, not added: new.example.com (more than once in the input: 'https://NEW.example.com')
+  * 1 added, 2 duplicate(s) not added, 2 entries
+  ```
 * Use `filter=(name eq <category>)` to change one category only.
 * The actions change existing categories; they do not create one.
 

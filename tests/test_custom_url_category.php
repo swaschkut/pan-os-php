@@ -71,6 +71,27 @@ eq( array( $rc1, $members( $dir . '/fw1.xml', 'Allow-List' ), $members( $dir . '
         0, array( 'a.example.com', 'c.example.com/dir', 'b.example.com/path', 'www.example.net/Mixed/Case' ), TRUE ),
     'firewall: entries as argument and from a file (no scheme, host lower case, no duplicate, comments / invalid skipped), Category Match untouched, remove' );
 
+// ---- the log names the duplicates: already in the category, more than once in the input (argument / file, also in another
+// spelling); nothing to add: the category stays as it is
+file_put_contents( $dir . '/dup.txt', "new.example.com\nhttps://NEW.example.com\nOld.Example.com\nnew.example.com\n" );
+list( $rcd1, $od1 ) = $run( 'type=securityprofile securityprofiletype=custom-url-category in=fw.xml out=dup1.xml location=any ' . escapeshellarg( 'filter=(name eq Allow-List)' )
+    . ' ' . escapeshellarg( 'actions=custom-url-category-add-member:*none*,dup.txt' ) );
+list( $rcd2, $od2 ) = $run( 'type=securityprofile securityprofiletype=custom-url-category in=dup1.xml out=dup2.xml location=any shadow-json ' . escapeshellarg( 'filter=(name eq Allow-List)' )
+    . ' ' . escapeshellarg( 'actions=custom-url-category-add-member:new.example.com|old.example.com|new.example.com' ) );
+preg_match_all( '/^ *(?:- (?:added|duplicate)|\* \d+ added).*$/m', $od1, $log );
+eq( array( $rcd1, array_map( 'trim', $log[0] ), $members( $dir . '/dup1.xml', 'Allow-List' ) ),
+    array( 0, array( '- added: new.example.com', '- duplicate, not added: old.example.com (already in the category)',
+        "- duplicate, not added: new.example.com (more than once in the input: 'https://NEW.example.com')",
+        '- duplicate, not added: new.example.com (more than once in the input)', '* 1 added, 3 duplicate(s) not added, 2 entries' ),
+        array( 'old.example.com', 'new.example.com' ) ),
+    'log: added entries, duplicates of the category and of the input file, the numbers' );
+$dj = null;
+$find = function( $n ) use ( &$find, &$dj ) { foreach( (array)$n as $k => $v ) { if( $k === 'duplicates' ) $dj = $v; elseif( is_array( $v ) ) $find( $v ); } };
+$find( json_decode( $od2, TRUE ) );
+eq( array( $rcd2, $dj, $members( $dir . '/dup2.xml', 'Allow-List' ) ),
+    array( 0, array( 'in_category' => array( 'new.example.com', 'old.example.com' ), 'in_input' => array( 'new.example.com' ) ), array( 'old.example.com', 'new.example.com' ) ),
+    'only duplicates: nothing added, listed in the JSON output (shadow-json)' );
+
 // ---- SCM: an export (as scm_pa_export.php writes it) with URL categories
 $exp = $dir . '/1234567890/20261215-010000';
 @mkdir( $exp . '/config', 0700, TRUE );

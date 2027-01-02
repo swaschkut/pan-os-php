@@ -4594,15 +4594,20 @@ SecurityProfileCallContext::$supportedActions['custom-url-category-fix-leading-d
 /**
  * the entries of the actions custom-url-category-add-member / -remove-member: argument 'members' (separated by '|') and /
  * or 'file' (one entry per line, '#' comments) - normalized as PAN-OS keeps them (customURLProfile::normalizeEntry)
+ * $repeated: the entries that are more than once in members / file, as written there (one per repetition)
  */
-function customUrlCategoryEntries( SecurityProfileCallContext $context ): array
+function customUrlCategoryEntries( SecurityProfileCallContext $context, ?array &$repeated = null ): array
 {
     static $cache = array();
     $members = (string)$context->arguments['members'];
     $file = (string)$context->arguments['file'];
     $key = $members . "\n" . $file;
     if( isset( $cache[$key] ) )
-        return $cache[$key];
+    {
+        $repeated = $cache[$key]['repeated'];
+        return $cache[$key]['entries'];
+    }
+    $repeated = array();
     $raw = array();
     if( $members !== '' && $members !== '*none*' )
         $raw = array_merge( $raw, explode( '|', $members ) );
@@ -4624,11 +4629,14 @@ function customUrlCategoryEntries( SecurityProfileCallContext $context ): array
             PH::print_stdout( $context->padding . " * skipped, not a URL entry: '" . $line . "'" );
             continue;
         }
+        if( isset( $out[$e] ) )
+            $repeated[] = array( 'entry' => $e, 'input' => $line );
         $out[$e] = $e;
     }
     if( $out === array() )
         derr( "custom-url-category: no entries - members=<a.example.com|b.example.com/path> and / or file=<one entry per line>", null, FALSE );
-    return $cache[$key] = array_values( $out );
+    $cache[$key] = array( 'entries' => array_values( $out ), 'repeated' => $repeated );
+    return $cache[$key]['entries'];
 }
 
 SecurityProfileCallContext::$supportedActions['custom-url-category-add-member'] = array(
@@ -4643,13 +4651,22 @@ SecurityProfileCallContext::$supportedActions['custom-url-category-add-member'] 
             return null;
         }
         $added = array();
-        foreach( customUrlCategoryEntries( $context ) as $e )
+        $existing = array();
+        $repeated = array();
+        foreach( customUrlCategoryEntries( $context, $repeated ) as $e )
             if( $object->addMember( $e ) )
                 $added[] = $e;
+            else
+                $existing[] = $e;
         foreach( $added as $e )
             PH::print_stdout( $context->padding . " - added: " . $e );
-        PH::print_stdout( $context->padding . " * " . count( $added ) . " added, " . count( $object->getmembers() ) . " entries" );
+        foreach( $existing as $e )
+            PH::print_stdout( $context->padding . " - duplicate, not added: " . $e . " (already in the category)" );
+        foreach( $repeated as $d )
+            PH::print_stdout( $context->padding . " - duplicate, not added: " . $d['entry'] . " (more than once in the input" . ( $d['input'] !== $d['entry'] ? ": '" . $d['input'] . "'" : "" ) . ")" );
+        PH::print_stdout( $context->padding . " * " . count( $added ) . " added, " . ( count( $existing ) + count( $repeated ) ) . " duplicate(s) not added, " . count( $object->getmembers() ) . " entries" );
         PH::$JSON_TMP['sub']['object'][$object->name()]['added'] = $added;
+        PH::$JSON_TMP['sub']['object'][$object->name()]['duplicates'] = array( 'in_category' => $existing, 'in_input' => array_column( $repeated, 'entry' ) );
         if( count( $added ) > 0 && $context->isAPI )
             $object->API_sync();
     },

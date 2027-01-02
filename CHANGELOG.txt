@@ -2,6 +2,8 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* type=securityprofile actions=custom-url-category-add-member | the log also names the duplicates that are not added - already in the category, or more than once in members / file (also in another spelling: https://, upper case) - and their number; shadow-json: duplicates (in_category, in_input)
+  test: tests/test_custom_url_category.php
 * type=scm-device-probe | NEW, read-only: the device list of Strata Cloud Manager can hold fewer firewalls than the folder list (no software version in the reports). Asks for the ones left out one by one - device by id, device by name, folder by id - and prints which query gives them. No host name, no tenant, of a serial number the last four digits only
   test: tests/test_scm_device_probe.php
 * type=scm-export deployment-state | NEW argument: which Prisma Access deployments are set up, without exporting their areas - area=config deployment-state instead of area=config,mobile-users,explicit-proxy,remote-networks,service-connections. Five requests, of every entry only id, name, folder, enabled and the portal host name are written: no certificates, no encrypted fields. For the reports (reached_devices, is.unused, is.not.deployed), not for a compare or migration
