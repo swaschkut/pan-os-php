@@ -884,6 +884,36 @@ class VirtualSystem
         }
 
         //
+        // Extract Certificate objects (before the rules: a decryption rule names a certificate)
+        //
+        $tmp = DH::findFirstElement('certificate', $xml);
+        if( $tmp !== FALSE )
+        {
+            $this->certificateStore->load_from_domxml($tmp);
+        }
+        // End of Certificate objects extraction
+
+        //
+        // Extract SSL_TLSServiceProfile objects
+        //
+        $tmp = DH::findFirstElement('ssl-tls-service-profile', $xml);
+        if( $tmp !== FALSE )
+        {
+            $this->SSL_TLSServiceProfileStore->load_from_domxml($tmp);
+        }
+        // End of SSL_TLSServiceProfile objects extraction
+
+        //
+        // Extract certificate-profile objects
+        //
+        $tmp = DH::findFirstElement('certificate-profile', $xml);
+        if( $tmp !== FALSE )
+        {
+            $this->certificateProfileStore->load_from_domxml($tmp);
+        }
+        // End of CertificateProfile objects extraction
+
+        //
         // Extract Zone objects
         //
         $tmp = DH::findFirstElement('zone', $xml);
@@ -1071,35 +1101,6 @@ class VirtualSystem
             }
         }
 
-        //
-        // Extract Certificate objects
-        //
-        $tmp = DH::findFirstElement('certificate', $xml);
-        if( $tmp !== FALSE )
-        {
-            $this->certificateStore->load_from_domxml($tmp);
-        }
-        // End of Certificate objects extraction
-
-        //
-        // Extract SSL_TLSServiceProfile objects
-        //
-        $tmp = DH::findFirstElement('ssl-tls-service-profile', $xml);
-        if( $tmp !== FALSE )
-        {
-            $this->SSL_TLSServiceProfileStore->load_from_domxml($tmp);
-        }
-        // End of SSL_TLSServiceProfile objects extraction
-
-        //
-        // Extract certificate-profile objects
-        //
-        $tmp = DH::findFirstElement('certificate-profile', $xml);
-        if( $tmp !== FALSE )
-        {
-            $this->certificateProfileStore->load_from_domxml($tmp);
-        }
-        // End of CertificateProfile objects extraction
 
         //
         // Extract GlobalProtect objects

@@ -763,6 +763,14 @@ class Snippet
 
 
         //
+        // Extract EDL objects
+        //
+        $tmp = DH::findFirstElement('external-list', $xml);
+        if( $tmp !== FALSE )
+            $this->EDLStore->load_from_domxml($tmp);
+        // End of EDL extraction (before the address groups and profiles: both can name a list)
+
+        //
         // Extract address groups in this DV
         //
         $tmp = DH::findFirstElement('address-group', $xml);
@@ -1017,13 +1025,6 @@ class Snippet
             $this->scheduleStore->load_from_domxml($tmp);
         // End of address groups extraction
 
-        //
-        // Extract EDL objects
-        //
-        $tmp = DH::findFirstElement('external-list', $xml);
-        if( $tmp !== FALSE )
-            $this->EDLStore->load_from_domxml($tmp);
-        // End of EDL extraction
 
         //
         // Extract LogProfile objects
@@ -1053,20 +1054,6 @@ class Snippet
             $this->certificateProfileStore->load_from_domxml($tmp);
         // End of certificate-profile extraction
 
-        //
-        // Extract GlobalProtect gateway / portal objects
-        //
-        $tmp_globalprotect = DH::findFirstElement('global-protect', $xml);
-        if( $tmp_globalprotect !== FALSE )
-        {
-            $tmp = DH::findFirstElement('global-protect-gateway', $tmp_globalprotect);
-            if( $tmp !== FALSE )
-                $this->GPGatewayStore->load_from_domxml($tmp);
-            $tmp = DH::findFirstElement('global-protect-portal', $tmp_globalprotect);
-            if( $tmp !== FALSE )
-                $this->GPPortalStore->load_from_domxml($tmp);
-        }
-        // End of GlobalProtect extraction
 
 
 
@@ -1093,6 +1080,21 @@ class Snippet
             // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
             $this->network->load_from_domxml_2($tmp);
         }
+
+        //
+        // Extract GlobalProtect gateway / portal objects
+        //
+        $tmp_globalprotect = DH::findFirstElement('global-protect', $xml);
+        if( $tmp_globalprotect !== FALSE )
+        {
+            $tmp = DH::findFirstElement('global-protect-gateway', $tmp_globalprotect);
+            if( $tmp !== FALSE )
+                $this->GPGatewayStore->load_from_domxml($tmp);
+            $tmp = DH::findFirstElement('global-protect-portal', $tmp_globalprotect);
+            if( $tmp !== FALSE )
+                $this->GPPortalStore->load_from_domxml($tmp);
+        }
+        // End of GlobalProtect extraction
 
         //
         // Extract Zone objects (SCM: zones are folder / snippet configuration; load them before the rules

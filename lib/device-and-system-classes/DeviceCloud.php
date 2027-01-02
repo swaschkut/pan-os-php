@@ -835,20 +835,6 @@ class DeviceCloud
                 $this->certificateProfileStore->load_from_domxml($tmp);
             // End of certificate-profile extraction
 
-            //
-            // Extract GlobalProtect gateway / portal objects
-            //
-            $tmp_globalprotect = DH::findFirstElement('global-protect', $xml);
-            if( $tmp_globalprotect !== FALSE )
-            {
-                $tmp = DH::findFirstElement('global-protect-gateway', $tmp_globalprotect);
-                if( $tmp !== FALSE )
-                    $this->GPGatewayStore->load_from_domxml($tmp);
-                $tmp = DH::findFirstElement('global-protect-portal', $tmp_globalprotect);
-                if( $tmp !== FALSE )
-                    $this->GPPortalStore->load_from_domxml($tmp);
-            }
-            // End of GlobalProtect extraction
 
 
             //
@@ -866,6 +852,35 @@ class DeviceCloud
 
 
 
+
+        //
+        // Extract network related configs: after everything it names (tags, addresses, log forwarding profiles,
+        // certificates), before what names it (GlobalProtect, zones, rules)
+        //
+        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
+        if( $tmp !== FALSE )
+        {
+            if( $debugLoadTime )
+                PH::print_DEBUG_loadtime("network");
+            $this->network->load_from_domxml($tmp);
+            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
+            $this->network->load_from_domxml_2($tmp);
+        }
+
+        //
+        // Extract GlobalProtect gateway / portal objects
+        //
+        $tmp_globalprotect = DH::findFirstElement('global-protect', $xml);
+        if( $tmp_globalprotect !== FALSE )
+        {
+            $tmp = DH::findFirstElement('global-protect-gateway', $tmp_globalprotect);
+            if( $tmp !== FALSE )
+                $this->GPGatewayStore->load_from_domxml($tmp);
+            $tmp = DH::findFirstElement('global-protect-portal', $tmp_globalprotect);
+            if( $tmp !== FALSE )
+                $this->GPPortalStore->load_from_domxml($tmp);
+        }
+        // End of GlobalProtect extraction
 
         //
         // add reference to address object, if interface IP-address is using this object
@@ -1084,20 +1099,6 @@ class DeviceCloud
         $this->appStore->nestedPointOfView();
 
 
-        //
-        // Extract network related configs
-        //
-        //Todo: 20250101 - can network part be moved after vsys reading ?? - virutalsystem reading interfaces, must be done later to get address references
-        $tmp = SCMCommon::networkNode($xml); // SCM: devices/entry[@name='localhost.localdomain']/network
-        if( $tmp !== FALSE )
-        {
-            if( $debugLoadTime )
-                PH::print_DEBUG_loadtime("network");
-            $this->network->load_from_domxml($tmp);
-            // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
-            $this->network->load_from_domxml_2($tmp);
-        }
-        //
     }
 
     public function &getXPath()

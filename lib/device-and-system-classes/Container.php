@@ -805,20 +805,6 @@ class Container
             $this->certificateProfileStore->load_from_domxml($tmp);
         // End of certificate-profile extraction
 
-        //
-        // Extract GlobalProtect gateway / portal objects
-        //
-        $tmp_globalprotect = DH::findFirstElement('global-protect', $xml);
-        if( $tmp_globalprotect !== FALSE )
-        {
-            $tmp = DH::findFirstElement('global-protect-gateway', $tmp_globalprotect);
-            if( $tmp !== FALSE )
-                $this->GPGatewayStore->load_from_domxml($tmp);
-            $tmp = DH::findFirstElement('global-protect-portal', $tmp_globalprotect);
-            if( $tmp !== FALSE )
-                $this->GPPortalStore->load_from_domxml($tmp);
-        }
-        // End of GlobalProtect extraction
 
 
 
@@ -846,6 +832,21 @@ class Container
             // part 2: IKE / IPsec crypto profiles and gateways, tunnels, GlobalProtect, ... (as PANConf does)
             $this->network->load_from_domxml_2($tmp);
         }
+
+        //
+        // Extract GlobalProtect gateway / portal objects
+        //
+        $tmp_globalprotect = DH::findFirstElement('global-protect', $xml);
+        if( $tmp_globalprotect !== FALSE )
+        {
+            $tmp = DH::findFirstElement('global-protect-gateway', $tmp_globalprotect);
+            if( $tmp !== FALSE )
+                $this->GPGatewayStore->load_from_domxml($tmp);
+            $tmp = DH::findFirstElement('global-protect-portal', $tmp_globalprotect);
+            if( $tmp !== FALSE )
+                $this->GPPortalStore->load_from_domxml($tmp);
+        }
+        // End of GlobalProtect extraction
 
         //
         // Extract Zone objects (SCM: every folder and snippet can hold zones; after the network part, so
