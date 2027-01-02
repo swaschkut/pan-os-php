@@ -63,6 +63,14 @@ $put( 'Branches', '53_ipsec-tunnels.json', array(
     array( 'id' => 'p2', 'name' => 'tun-preferred', 'folder' => 'Branches', 'tunnel_interface' => 'tunnel.2',
         'auto_key' => array( 'ike_gateway' => array( array( 'name' => 'gw-preferred' ) ), 'ipsec_crypto_profile' => 'ipsec-all' ) ) ) );
 
+$put( 'Branches', '54_qos-profiles.json', array(
+    array( 'id' => 'q1', 'name' => 'qos-mbps', 'folder' => 'Branches', 'aggregate_bandwidth' => array( 'egress_max' => 1000, 'egress_guaranteed' => 0 ),
+        'class_bandwidth_type' => array( 'mbps' => array( 'class' => array(
+            array( 'name' => 'class1', 'priority' => 'real-time', 'class_bandwidth' => array( 'egress_max' => 200, 'egress_guaranteed' => 50 ) ),
+            array( 'name' => 'class4', 'priority' => 'low' ) ) ) ) ),
+    array( 'id' => 'q2', 'name' => 'qos-percent', 'folder' => 'Branches',
+        'class_bandwidth_type' => array( 'percentage' => array( 'class' => array( array( 'name' => 'class2', 'priority' => 'high', 'class_bandwidth' => array( 'egress_max' => 30 ) ) ) ) ) ) ) );
+
 $out = $dir . '/out.xml';
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' type=scm-export-xml ' . escapeshellarg( 'in=scm-export://' . $dir . '/1234567890' )
     . ' ' . escapeshellarg( 'out=' . $out ) . ' 2>&1', $lines, $rc );
@@ -99,6 +107,13 @@ $t = "/tunnel/ipsec/entry[@name='tun-branch']";
 $eq( array( $s( $t . "/tunnel-interface" ), $n( $t . "/auto-key/ike-gateway/entry[@name='gw-branch']" ), $s( $t . "/auto-key/ipsec-crypto-profile" ),
         $s( $t . "/auto-key/proxy-id/entry[@name='pid1']/remote" ), $s( $t . "/anti-replay" ) ),
     array( 'tunnel.1', 1, 'ipsec-p2', '10.1.0.0/24', 'yes' ), 'IPsec tunnels: tunnel/ipsec, gateway list as <entry name>, proxy IDs' );
+
+$q = "/qos/profile/entry[@name='qos-mbps']";
+$eq( array( $s( $q . '/aggregate-bandwidth/egress-max' ), $s( $q . '/aggregate-bandwidth/egress-guaranteed' ), $s( $q . "/class-bandwidth-type/mbps/class/entry[@name='class1']/priority" ),
+        $s( $q . "/class-bandwidth-type/mbps/class/entry[@name='class1']/class-bandwidth/egress-guaranteed" ), $n( $q . '/class-bandwidth-type/mbps/class/entry' ),
+        $s( "/qos/profile/entry[@name='qos-percent']/class-bandwidth-type/percentage/class/entry[@name='class2']/class-bandwidth/egress-max" ), $n( $q . '/id|' . $net . $q . '/folder' ) ),
+    array( '1000', '0', 'real-time', '50', 2, '30', 0 ), 'QoS profiles: qos/profile, classes as <entry name> in mbps or percentage' );
+$eq( count( preg_grep( '/x qos-profiles/', $lines ) ), 0, 'QoS profiles: not reported as not converted any more' );
 
 // the loader reads it as on a firewall
 $pan = new BuckbeakConf();

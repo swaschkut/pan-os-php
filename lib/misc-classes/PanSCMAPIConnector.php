@@ -1688,6 +1688,7 @@ class PanSCMAPIConnector
      */
     const NETWORK_XML_TYPES = array(
         'interface-management-profiles' => array( 'profiles', 'interface-management-profile' ),
+        'qos-profiles' => array( 'qos', 'profile' ),
         'ethernet-interfaces' => array( 'interface', 'ethernet' ),
         'aggregate-interfaces' => array( 'interface', 'aggregate-ethernet' ),
         // subinterfaces: below their parent interface, see subinterfaceNode()
