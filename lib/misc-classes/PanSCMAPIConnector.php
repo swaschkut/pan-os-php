@@ -2150,7 +2150,7 @@ class PanSCMAPIConnector
         if( isset( $object['description'] ) && ( $d = self::scmText( $object['description'] ) ) !== null && $d !== '' )
             $target->setDescription( $d );
         foreach( is_array( $object['tag'] ?? null ) ? $object['tag'] : array() as $tag )
-            $target->tags->addTag( $sub->tagStore->findOrCreate( $tag ) );
+            $target->tags->addTag( $sub->tagStore->findOrCreateWhileLoading( $tag ) );
     }
 
     /** fields of a web security rule (policy_type Internet) that a PAN-OS security rule does not have */
@@ -2407,7 +2407,7 @@ class PanSCMAPIConnector
                     {
                         foreach( self::entryList( $object, 'tag' ) as $tag )
                         {
-                            $tmp_tag = $sub->tagStore->findOrCreate($tag);
+                            $tmp_tag = $sub->tagStore->findOrCreateWhileLoading($tag);
                             $tmp_address->tags->addTag($tmp_tag);
                         }
                     }
@@ -2560,7 +2560,7 @@ class PanSCMAPIConnector
                     {
                         foreach( self::entryList( $object, 'tag' ) as $tag )
                         {
-                            $tmp_tag = $sub->tagStore->findOrCreate($tag);
+                            $tmp_tag = $sub->tagStore->findOrCreateWhileLoading($tag);
                             $tmp_servicegroup->tags->addTag($tmp_tag);
                         }
                     }
@@ -2755,7 +2755,8 @@ class PanSCMAPIConnector
                 if( isset($object['tag']) )
                     foreach( self::entryList( $object, 'tag' ) as $obj )
                     {
-                        $tmp_obj = $sub->tagStore->findOrCreate($obj);
+                        // not every type= loads the tags: then a placeholder, no new tag in the folder of the rule
+                        $tmp_obj = $sub->tagStore->findOrCreateWhileLoading($obj);
                         $tmp_rule->tags->addTag($tmp_obj);
                     }
                 // SCM: the description of a rule can come as a list (e.g. [] or several lines) - only text is taken

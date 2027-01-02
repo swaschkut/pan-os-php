@@ -134,6 +134,37 @@ list( $rc, $log, $x ) = $run( 'in.xml', 'added.xml', "type=rule location=Panoram
 eq( array( $rc, in_array( 'T-NEW', $tagsOf( $x, $snippet ), TRUE ), in_array( 'T-NOWHERE', $tagsOf( $x, $snippet ), TRUE ), count( array_keys( $members( $x, $snippet ), 'T-NEW' ) ) ),
     array( 0, TRUE, FALSE, $snippetRules->length ), 'tag-Add-Force: the new tag is created in the snippet and set on its rules; the placeholder is still not written' );
 
+// ---- an export (in=scm-export://): a type that does not load the tags makes no tag of the ones the rules / objects name
+$exp = $dir . '/exp/1234567890/20270102-010000';
+$w = function( string $p, array $data ) use ( $exp ) { $to = dirname( $exp . '/config/' . $p ); if( !is_dir( $to ) ) mkdir( $to, 0700, TRUE ); file_put_contents( $exp . '/config/' . $p, json_encode( array( 'data' => $data ) ) ); };
+$w( '01_folders.json', array( array( 'id' => 'f1', 'name' => 'All', 'parent' => '', 'type' => 'container', 'snippets' => array( 'S1' ) ), array( 'id' => 'f2', 'name' => 'Prisma Access', 'parent' => 'All', 'type' => 'container' ) ) );
+$w( '02_snippets.json', array( array( 'id' => 's1', 'name' => 'S1', 'type' => 'custom' ) ) );
+$w( '03_devices.json', array() );
+file_put_contents( $exp . '/manifest.json', json_encode( array( 'tsg_id' => '1234567890', 'areas' => array( 'config' ) ) ) );
+$any = array( 'any' );
+$r = array( 'from' => $any, 'to' => $any, 'source' => $any, 'destination' => $any, 'service' => $any, 'application' => $any, 'action' => 'allow', 'tag' => array( 'T-ALL' ) );
+$w( 'folders/All/05_tags.json', array( array( 'id' => 't1', 'name' => 'T-ALL', 'color' => 'Red', 'folder' => 'All' ) ) );
+$w( 'folders/Prisma_Access/40_url-categories.json', array( array( 'id' => 'u1', 'name' => 'Custom', 'type' => 'URL List', 'list' => array( 'old.example.com' ), 'folder' => 'Prisma Access' ) ) );
+$w( 'folders/Prisma_Access/84_security-rules-pre.json', array( $r + array( 'id' => 'r1', 'name' => 'pa-rule', 'folder' => 'Prisma Access' ) ) );
+$w( 'snippets/S1/84_security-rules.json', array( $r + array( 'id' => 'r2', 'name' => 's-rule', 'snippet' => 'S1' ) ) );
+$cmd = function( string ...$args ) use ( $repo, $dir ): int {
+    exec( 'cd ' . escapeshellarg( $dir ) . ' && ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $repo . '/utils/pan-os-php.php' ) . ' ' . implode( ' ', array_map( 'escapeshellarg', $args ) ) . ' 2>&1', $o, $rc );
+    return $rc;
+};
+$rcs = array( $cmd( 'type=securityprofile', 'securityprofiletype=custom-url-category', 'in=scm-export://exp/1234567890', 'location=Prisma Access', 'filter=(name eq Custom)',
+    'actions=custom-url-category-add-member:new.example.com', 'out=url.xml' ), $cmd( 'type=scm-xml-to-change', 'in=scm-export://exp/1234567890', 'file2=url.xml', 'out=change.json' ) );
+$d = new DOMDocument();
+@$d->load( $dir . '/url.xml' );
+$x = new DOMXPath( $d );
+$tagNames = array();
+foreach( $x->query( "//tag/entry[@name='T-ALL']" ) as $e )
+    $tagNames[] = $e->getAttribute( 'name' );
+$cj = (array)json_decode( (string)@file_get_contents( $dir . '/change.json' ), TRUE );
+unset( $cj['format'], $cj['description'], $cj['source'] );
+eq( array( $rcs, $tagNames, $x->query( "//rules/entry/tag/member[.='T-ALL']" )->length, $cj ),
+    array( array( 0, 0 ), array(), 2, array( 'url-categories' => array( array( 'folder' => 'Prisma Access', 'name' => 'Custom', 'list' => array( 'old.example.com', 'new.example.com' ) ) ) ) ),
+    'export, type=securityprofile: no tag is made, the rules keep theirs, the change request holds the URL category only' );
+
 // ---- Panorama: unchanged - a tag a rule names and that is no object is made one
 $p = new DOMDocument();
 $p->load( $repo . '/tests/input/panorama-8.1.xml' );
