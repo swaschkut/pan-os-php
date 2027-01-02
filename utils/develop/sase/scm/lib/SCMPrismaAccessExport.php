@@ -4421,7 +4421,8 @@ class SCMPrismaAccessExport
 
     /**
      * internal UI API answers of the security profile types: one query per exported folder (the answer holds the
-     * entries of the folder, its parents and attached snippets), entries collected by @uuid (= id of the public API)
+     * entries of the folder, its parents and attached snippets), then one per snippet with a profile no folder answer
+     * holds (not attached to a folder), entries collected by @uuid (= id of the public API)
      * -> config/internal/<type>.json {host, folders, errors, data: [entries]}. Read by in=scm-export:// (the profile
      * is loaded complete) and by scm_pa_xml_to_change.php (changes of these sections -> _internal).
      */
@@ -4437,7 +4438,7 @@ class SCMPrismaAccessExport
         $this->configStats['internal'] = array();
         foreach( self::CONFIG_INTERNAL_TYPES as $type => $object )
         {
-            if( !isset($typeNames[$type]) || count($folders) == 0 )
+            if( !isset($typeNames[$type]) )
                 continue;
             $start = microtime(TRUE);
             $byUuid = array();
@@ -4465,12 +4466,39 @@ class SCMPrismaAccessExport
                     if( is_array($e) && isset($e['@uuid']) && !isset($byUuid[$e['@uuid']]) )
                         $byUuid[$e['@uuid']] = $e;
             }
+            // a snippet attached to no folder (or to a firewall only): its profiles are in no folder answer - asked with
+            // snippet=<name> (folder=<name> is refused with HTTP 400), only the snippets with such a profile
+            $queriedSnippets = array();
+            if( count($queried) > 0 || count($errors) == 0 )
+                foreach( $this->results as $res )
+                {
+                    $m = $res['meta'];
+                    if( ( $m['area'] ?? '' ) !== self::AREA_CONFIG || ( $m['name'] ?? '' ) !== $type || ( $m['container_kind'] ?? '' ) !== 'snippet' || !is_array($res['data'] ?? null) )
+                        continue;
+                    $missing = array_filter( $res['data'], function( $o ) use ( $byUuid ) { return is_array($o) && isset($o['id']) && !isset($byUuid[$o['id']]); } );
+                    if( count($missing) == 0 )
+                        continue;
+                    $r = $this->fetchInternal( "https://" . $this->uiApiHost . "/api/config/v9.2/Objects/" . $object . "?"
+                        . http_build_query( array( 'snippet' => $m['container'], 'type' => 'snippet' ), '', '&', PHP_QUERY_RFC3986 ) );
+                    $this->configStats['queries']++;
+                    if( $r['errors'] !== null )
+                    {
+                        $errors["snippet " . $m['container']] = $r['errors'];
+                        continue;
+                    }
+                    $queriedSnippets[] = $m['container'];
+                    foreach( (array)$r['data'] as $e )
+                        if( is_array($e) && isset($e['@uuid']) && !isset($byUuid[$e['@uuid']]) )
+                            $byUuid[$e['@uuid']] = $e;
+                }
+            if( count($queried) + count($queriedSnippets) + count($errors) == 0 )
+                continue;
             $this->writeJson( self::AREA_CONFIG . "/internal/" . $type . ".json", array(
                 'source' => 'internal UI API', 'host' => $this->uiApiHost, 'object' => $object, 'fetched_at' => date('c'),
-                'folders' => $queried, 'errors' => count($errors) > 0 ? $errors : null, 'data' => array_values($byUuid) ) );
-            $this->configStats['internal'][$type] = array( 'entries' => count($byUuid), 'folders' => count($queried), 'errors' => count($errors) );
+                'folders' => $queried, 'snippets' => $queriedSnippets, 'errors' => count($errors) > 0 ? $errors : null, 'data' => array_values($byUuid) ) );
+            $this->configStats['internal'][$type] = array( 'entries' => count($byUuid), 'folders' => count($queried), 'snippets' => count($queriedSnippets), 'errors' => count($errors) );
             PH::print_stdout( " - [config internal] " . $type . " ... " . count($byUuid) . " entr" . ( count($byUuid) == 1 ? "y" : "ies" )
-                . " from " . count($queried) . " folder(s)" . ( count($errors) > 0 ? ", " . count($errors) . " error(s) (host " . $this->uiApiHost
+                . " from " . count($queried) . " folder(s)" . ( count($queriedSnippets) > 0 ? " and " . count($queriedSnippets) . " snippet(s) in no folder answer" : "" ) . ( count($errors) > 0 ? ", " . count($errors) . " error(s) (host " . $this->uiApiHost
                 . " - region specific host: ui-api-host=<host>; config-internal=no to skip): " . substr( PanSCMAPIConnector::errorText( reset( $errors ) ), 0, 300 ) : "" ) . ", " . round( microtime(TRUE) - $start, 1 ) . "s" );
         }
     }

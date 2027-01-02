@@ -80,8 +80,9 @@ analysis and rule action `default` are then available for `type=securityprofile`
   `paas-3.prod.eu.panorama.paloaltonetworks.com`)
 - `shadow-noscminternalapi`: public API only
 - internal API not reachable / not accepted → one warning, public API as before
-- objects loaded from a snippet query use the internal answer of the folder being loaded (it contains the entries of
-  the attached snippets); device folders (on-prem) use the public API
+- objects loaded from a folder use the internal answer of this folder (it contains the entries of the attached
+  snippets); objects of a snippet: `snippet=<name>&type=snippet` (tested 2027-01-02; `folder=<snippet>` answers HTTP
+  400) - the export asks it for the snippets whose profiles are in no folder answer; device folders (on-prem) use the public API
 
 Verified offline with the internal answers of the lab tenant (`best-practice`, `best-practice-1`, `web-security-default`,
 custom `WF_AV_Sven`).

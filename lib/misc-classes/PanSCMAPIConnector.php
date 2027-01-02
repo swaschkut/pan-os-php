@@ -80,7 +80,7 @@ class PanSCMAPIConnector
     const SCM_AV_DECODERS = array( 'ftp', 'http', 'http2', 'imap', 'pop3', 'smb', 'smtp' );
     /** @var array type => folder|type => uuid => internal entry | FALSE (not available) */
     private $internalProfileCache = array();
-    /** @var array|null folder used for internal lookups: array( name, type container|cloud ) */
+    /** @var array|null folder / snippet used for internal lookups: array( name, type container|cloud|snippet ) */
     private $internalLookupFolder = null;
     private $internalApiWarned = false;
 
@@ -1553,6 +1553,8 @@ class PanSCMAPIConnector
             $this->internalLookupFolder = array( $folder, 'container' );
         elseif( $cls == "DeviceCloud" )
             $this->internalLookupFolder = array( $folder, 'cloud' );
+        elseif( $cls == "Snippet" )
+            $this->internalLookupFolder = array( $folder, 'snippet' );
         else
             $this->internalLookupFolder = null;
 
@@ -4682,7 +4684,7 @@ class PanSCMAPIConnector
         {
             $host = $this->uiApiHost();
             $url = "https://" . $host . "/api/config/v9.2/Objects/" . self::INTERNAL_PROFILE_TYPES[$type]
-                . "?" . http_build_query( array( 'folder' => $folderName, 'type' => $folderType ), '', '&', PHP_QUERY_RFC3986 );
+                . "?" . http_build_query( array( $folderType === 'snippet' ? 'snippet' : 'folder' => $folderName, 'type' => $folderType ), '', '&', PHP_QUERY_RFC3986 );
             $r = $this->sendSCMAPIRequest( "GET", $url, false, FALSE );
             $byUuid = FALSE;
             if( $r['errors'] === null && $r['http_code'] < 400 && is_array($r['json'])

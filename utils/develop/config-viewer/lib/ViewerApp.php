@@ -3162,7 +3162,7 @@ class ViewerApp
             }
         $r->close();
         return $n === 0 ? null : $n . ' security profile' . ( $n === 1 ? '' : 's' ) . ' not read completely (' . implode( ', ', $names ) . ( $n > count( $names ) ? ', …' : '' )
-            . '): AV decoder / inline ML / advanced DNS settings unknown - the internal UI API of SCM gave no answer for them (run.log: [config internal])';
+            . '): AV decoder / inline ML / advanced DNS settings unknown - not in the answers of the internal UI API of SCM (run.log: [config internal])';
     }
 
     /**
