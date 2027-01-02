@@ -658,6 +658,9 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* SCM | the log forwarding profile 'Cortex Data Lake' of the folder 'Prisma Access' came from the base configuration of pan-os-php: in every configuration, also when the tenant does not hold it there (warning "'Cortex Data Lake' is overridden differently ...", a profile in the reports that does not exist) - and when the tenant has one there, its values were not read. Now only what the export / the API has: in=scm-export://, in=scm-api://, type=scm-export-xml. An XML file of before: write it again / config viewer: import again
+  type=scm-changes: a file written before against a new one - the unchanged profile of the base configuration is no change, no request
+  test: tests/test_scm_base_log_profile.php
 * URL categories of a rule (custom category, external dynamic list, predefined category):
   - SCM: the rule of a snippet that names a category of 'All' (or of a snippet attached to 'All') did not have the object - the category was shown as unused, delete would have removed it. XML file (also every version in the config viewer), in=scm-export://, in=scm-api://
   - in=scm-export:// / in=scm-api:// | the rules kept every category by name only, the same wrong is.unused / where used. type=rule also loads the custom URL categories now

@@ -123,6 +123,8 @@ class SCMCHANGES extends UTIL
             $docs[] = $doc;
         }
 
+        self::removeFormerBaseLogProfile( $docs[0], $docs[1] );
+
         $gen = new SCMChangeGenerator($schemaFile);
         $gen->file1 = $file1;
         $gen->file2 = $file2;
@@ -178,6 +180,39 @@ class SCMCHANGES extends UTIL
                 if( md5(implode('|', $fields)) === $hash )
                     $rule->parentNode->removeChild($rule);
             }
+    }
+
+    /**
+     * Until 2027-01-02 the base configuration also had the log forwarding profile 'Cortex Data Lake' in the folder 'Prisma
+     * Access': in every file, also when the tenant does not hold it there - and instead of the one of the tenant when it
+     * does. An unchanged one in one file only is no change of the tenant: it is removed, or taken from the other file.
+     */
+    private static function removeFormerBaseLogProfile( DOMDocument $a, DOMDocument $b ): void
+    {
+        $find = function( DOMDocument $doc ) {
+            return ( new DOMXPath( $doc ) )->query( "/config/devices/entry/container/entry[@name='Prisma Access']/log-settings/profiles/entry[@name='Cortex Data Lake']" )->item( 0 );
+        };
+        $isFormer = function( $e ): bool {
+            if( $e === null || $e->hasAttribute( 'uuid' ) )
+                return FALSE;
+            $values = array();
+            foreach( ( new DOMXPath( $e->ownerDocument ) )->query( './/*[not(*)]', $e ) as $v )
+                $values[] = ( $v->parentNode->hasAttribute( 'name' ) && $v->parentNode !== $e ? $v->parentNode->getAttribute( 'name' ) . '/' : '' ) . $v->nodeName . '=' . trim( $v->textContent );
+            sort( $values );
+            return md5( implode( '|', $values ) ) === '7ccfa356ed72c8bfaab8054cb2930bed';
+        };
+        $ea = $find( $a );
+        $eb = $find( $b );
+        foreach( array( array( $ea, $eb ), array( $eb, $ea ) ) as list( $e, $other ) )
+        {
+            // the other file: no profile, or the one of the tenant (uuid) - not a copy somebody changed
+            if( !$isFormer( $e ) || ( $other !== null && !$other->hasAttribute( 'uuid' ) ) )
+                continue;
+            if( $other === null )
+                $e->parentNode->removeChild( $e );
+            else
+                $e->parentNode->replaceChild( $e->ownerDocument->importNode( $other, TRUE ), $e );
+        }
     }
 
     /**

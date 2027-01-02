@@ -91,50 +91,6 @@
         </entry>
         <entry name="Prisma Access">
           <parent>All</parent>
-          <log-settings>
-            <profiles>
-              <entry name="Cortex Data Lake">
-                <match-list>
-                  <entry name="traffic-enhanced-app-logging">
-                    <log-type>traffic</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                  <entry name="threat-enhanced-app-logging">
-                    <log-type>threat</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                  <entry name="wildfire-enhanced-app-logging">
-                    <log-type>wildfire</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                  <entry name="url-enhanced-app-logging">
-                    <log-type>url</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                  <entry name="data-enhanced-app-logging">
-                    <log-type>data</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                  <entry name="tunnel-enhanced-app-logging">
-                    <log-type>tunnel</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                  <entry name="auth-enhanced-app-logging">
-                    <log-type>auth</log-type>
-                    <filter>All Logs</filter>
-                    <send-to-panorama>yes</send-to-panorama>
-                  </entry>
-                </match-list>
-                <enhanced-application-logging>yes</enhanced-application-logging>
-              </entry>
-            </profiles>
-          </log-settings>
         </entry>
         <entry name="Mobile Users Container">
           <parent>Prisma Access</parent>
