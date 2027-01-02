@@ -658,6 +658,10 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* SCM | a rule outside 'Prisma Access' that names a list of Microsoft 365 ('Worldwide Any IPv4', ...): shown as tmp / unresolved, the list as unused - when the predefined snippet 'office365' holds the lists as overrides of 'predefined-snippet' (API: override_loc / override_type), the original is not in the export. These lists are available everywhere now, as the original is; attribute scm-overrides of the entry in the XML (not sent to SCM, kept by type=config-anonymize). An own object of a snippet not attached to 'All' stays unavailable. An XML file of before does not have the attribute: write it again from the export / config viewer: import again
+  SCM: the predefined snippets are loaded before the others (export, API and XML file)
+  type=scm-changes: an object of any predefined snippet missing in the new file is never deleted in SCM (a warning instead); before only a note for 'predefined-snippet'. The actions delete / delete-force already leave it (read only)
+  test: tests/test_scm_predefined_override.php
 * SCM | XML file (also every version in the config viewer): the rules of a folder that overrides a zone were bound to the zone of the same name of a folder above (or of a snippet attached there) - the zones of a folder are loaded before its rules now, as in=scm-export:// has it. where used / references, filter is.unused, actions delete (a used zone was deleted) and name-rename (the rule of the folder kept the old name; renaming the zone above changed it)
   test: tests/test_scm_folder_zone_override.php
 * in=scm-export:// / in=scm-api:// with a type that does not load the tags (type=securityprofile, ...) | a tag a rule names was made a new tag in the folder of the rule - saved with out=, and a tag to create in the change request of type=scm-xml-to-change (e.g. after custom-url-category-add-member on a full export). Now a placeholder, as from an XML file (TagStore::findOrCreateWhileLoading); the rules keep their tags

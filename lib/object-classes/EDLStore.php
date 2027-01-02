@@ -108,6 +108,18 @@ class EDLStore extends ObjStore
             if( $this->parentCentralStore !== null )
                 return $this->parentCentralStore->find($name, $ref, $nested);
 
+            // SCM: a list of 'predefined-snippet' that a predefined snippet overrides ('office365'), attached elsewhere
+            if( !$this->isPredefinedStore() && is_object( $this->owner ) )
+            {
+                $f = SCMCommon::overriddenPredefined( PH::predefinedStoreRoot( $this->owner ), 'EDLStore', (string)$name );
+                if( $f !== null )
+                {
+                    if( $ref !== null )
+                        $f->addReference( $ref );
+                    return $f;
+                }
+            }
+
             // top of the hierarchy: a predefined list of Palo Alto Networks (panw-…) - not a temporary address
             if( !$this->isPredefinedStore() && isset( self::predefinedEDLNames()[$name] ) )
                 return self::getPredefinedStore( $this->owner )->findByName( $name, $ref, FALSE );

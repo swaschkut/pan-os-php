@@ -478,7 +478,7 @@ class Snippet
                 if( !self::isTmpObject($tmp) )
                     continue;
 
-                $real = self::findOnLevels( $levels, $property, $tmp->name(), get_class($store) );
+                $real = self::findOnLevels( $levels, $property, $tmp->name(), get_class($store) ) ?? $this->overriddenPredefinedList( $property, $tmp->name() );
                 if( $real === null )
                 {
                     $where = $this->existsOnlyIn( $places, $levels, $property, $tmp );
@@ -533,6 +533,12 @@ class Snippet
             mwarning( "Snippet '" . $this->name . "': " . self::nameList( $names ) . " exists only in " . $where . " - a snippet can use its own objects, the objects of 'All' and of snippets attached to 'All'; left unresolved", null, FALSE );
         $this->warnDifferentOverrides();
         return $replaced;
+    }
+
+    /** an external dynamic list of 'predefined-snippet' that a predefined snippet overrides (an address store finds lists too) */
+    private function overriddenPredefinedList( string $property, string $name )
+    {
+        return $property === 'addressStore' || $property === 'EDLStore' ? SCMCommon::overriddenPredefined( $this->owner, 'EDLStore', $name ) : null;
     }
 
     /** the first real object (no placeholder) of this name on the levels, or null */
@@ -668,7 +674,7 @@ class Snippet
      */
     public function effectiveObjects( string $property, string $name ): ?array
     {
-        $base = self::findOnLevels( PH::scmObjectLevels( $this ), $property, $name );
+        $base = self::findOnLevels( PH::scmObjectLevels( $this ), $property, $name ) ?? $this->overriddenPredefinedList( $property, $name );
         if( $base === null )
             return null;
         $at = array();

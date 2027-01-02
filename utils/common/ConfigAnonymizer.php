@@ -74,7 +74,7 @@ class ConfigAnonymizer
 
     /** attributes that hold nothing of the customer; any other one is replaced like an entry name */
     const KEEP_ATTRIBUTES = array( 'uuid', 'id', 'version', 'detail-version', 'urldb', 'dirtyId', 'time', 'src', 'buckbeak', 'fawkes',
-        'predefined', 'model', 'software-version', 'scm-type', 'scm-deployed', 'scm-not-read' );
+        'predefined', 'model', 'software-version', 'scm-type', 'scm-deployed', 'scm-not-read', 'scm-overrides' );
 
     /** names / values that are kept (PAN-OS keywords, predefined objects that are not in predefined.xml, SCM containers) */
     const KEEP = array( 'any', 'all', 'none', 'yes', 'no', 'default', 'shared', 'predefined', 'panorama', 'localhost.localdomain',

@@ -372,6 +372,7 @@ class SCMChangeGenerator
                     'name' => $name,
                     'scope_type' => $scope['scope_type'],
                     'scope' => $scope['scope'],
+                    'predefined' => $scope['scope_type'] == 'snippet' && ( $scope['scope'] == SCMCommon::PREDEFINED_SNIPPET || $scope['node']->getAttribute( 'predefined' ) ),
                     'position' => $position,
                     'uuid' => $node->hasAttribute('uuid') ? $node->getAttribute('uuid') : null,
                     'node' => $node,
@@ -586,6 +587,12 @@ class SCMChangeGenerator
 
     private function addDelete(array $obj)
     {
+        // an object of a predefined snippet comes with SCM: never deleted
+        if( $obj['predefined'] )
+        {
+            $this->warnings[] = $obj['resource'] . " '" . $obj['name'] . "' (snippet '" . $obj['scope'] . "'): an object of a predefined snippet is not deleted, no request";
+            return;
+        }
         $r = $this->newRequest('DELETE', $obj);
         $r['body'] = null;
         if( $obj['uuid'] === null )
@@ -751,10 +758,10 @@ class SCMChangeGenerator
 
     private function checkScope(array &$r, array $obj)
     {
-        if( $obj['scope_type'] == 'snippet' && $obj['scope'] == 'predefined-snippet' )
+        if( $obj['predefined'] )
         {
             $r['review'] = TRUE;
-            $r['warnings'][] = "object of the predefined snippet: it cannot be changed through the API";
+            $r['warnings'][] = "object of the predefined snippet" . ( $obj['scope'] == SCMCommon::PREDEFINED_SNIPPET ? "" : " '" . $obj['scope'] . "'" ) . ": it cannot be changed through the API";
         }
     }
 
@@ -1114,6 +1121,7 @@ class SCMChangeGenerator
         $doc->preserveWhiteSpace = FALSE;
         $clone = $doc->importNode($node, TRUE);
         $doc->appendChild($clone);
+        $clone->removeAttribute( SCMCommon::OVERRIDES_ATTRIBUTE );   // a mark of the file, no field of the object
         $this->removeWhitespace($clone);
         return $clone->C14N();
     }

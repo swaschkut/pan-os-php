@@ -281,15 +281,26 @@ class BuckbeakConf
         //
         // loading snippets
         //
+        // the predefined ones first ('predefined-snippet' before the others): the rules, groups and profiles of every other
+        // snippet name their objects. The list keeps the order of the file
+        $nodes = array( array(), array(), array() );
+        $inFile = array();
         foreach( $this->snippetroot->childNodes as $node )
-        {
-            if( $node->nodeType != XML_ELEMENT_NODE ) continue;
+            if( $node->nodeType == XML_ELEMENT_NODE )
+            {
+                $nodes[ $node->getAttribute( 'name' ) === SCMCommon::PREDEFINED_SNIPPET ? 0 : ( $node->getAttribute( 'predefined' ) ? 1 : 2 ) ][count( $inFile )] = $node;
+                $inFile[] = null;
+            }
+        foreach( $nodes as $group )
+            foreach( $group as $i => $node )
+            {
+                $ldv = new Snippet( $this );
 
-            $ldv = new Snippet( $this );
-
-            $ldv->load_from_domxml( $node, $this->debugLoadTime );
-            $this->snippets[] = $ldv;
-        }
+                $ldv->load_from_domxml( $node, $this->debugLoadTime );
+                $this->snippets[] = $ldv;
+                $inFile[$i] = $ldv;
+            }
+        $this->snippets = $inFile;
 
 
 

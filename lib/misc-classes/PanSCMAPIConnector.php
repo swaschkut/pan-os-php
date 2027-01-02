@@ -144,7 +144,8 @@ class PanSCMAPIConnector
         }
         $out = array();
         $done = array();
-        $visit = function( $o, $name, $depth ) use ( &$visit, &$out, &$done, &$nameOf, $withAncestors ) {
+        $predefined = function( $o, $name ) { return $name === 'predefined-snippet' || ( $o instanceof Snippet && $o->isPredefined() ); };
+        $visit = function( $o, $name, $depth ) use ( &$visit, &$out, &$done, &$nameOf, $withAncestors, $predefined ) {
             $id = spl_object_id( $o );
             if( isset( $done[$id] ) || $depth > 50 )
                 return;
@@ -156,7 +157,7 @@ class PanSCMAPIConnector
                         $before[] = $s;
             // 'All' is the parent of every snippet; the predefined objects name nothing of it, and with it the snippets
             // attached to 'All' would come first
-            if( $name !== 'predefined-snippet' && isset( $o->parentContainer ) && is_object( $o->parentContainer ) )
+            if( !$predefined( $o, $name ) && isset( $o->parentContainer ) && is_object( $o->parentContainer ) )
                 $before[] = $o->parentContainer;
             foreach( $before as $b )
                 if( $withAncestors || isset( $nameOf[spl_object_id( $b )] ) )
@@ -166,6 +167,10 @@ class PanSCMAPIConnector
         // the predefined objects first: profile groups and rules everywhere name them (e.g. the profiles 'best-practice')
         foreach( $subs as list( $name, $o ) )
             if( $o !== null && $name === 'predefined-snippet' )
+                $visit( $o, $name, 0 );
+        // then the other predefined snippets: a list of them can stand for one of 'predefined-snippet' (scm-overrides)
+        foreach( $subs as list( $name, $o ) )
+            if( $o !== null && $predefined( $o, $name ) )
                 $visit( $o, $name, 0 );
         foreach( $subs as list( $name, $o ) )
         {
@@ -4488,6 +4493,7 @@ class PanSCMAPIConnector
         }
         else
         {
+            SCMCommon::markOverridesPredefined( $node, $object, $sub );
             $edl = new EDL( $object['name'], $sub->EDLStore );
             $edl->xmlroot = $node;
             $edl->load_from_domxml( $node );

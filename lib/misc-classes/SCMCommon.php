@@ -48,6 +48,43 @@ class SCMCommon
     );
     const NOT_READ_ATTRIBUTE = 'scm-not-read';
 
+    /**
+     * attribute of an object of a predefined snippet that overrides the object of the same name of 'predefined-snippet'
+     * (API: override_loc 'predefined-snippet', override_type 'snippet' - e.g. the lists 'Worldwide Any IPv4' of
+     * 'office365', attached to 'Prisma Access'): SCM does not list the original any more, but the name exists everywhere.
+     * Part of the file only, never sent to SCM (as scm-not-read)
+     */
+    const OVERRIDES_ATTRIBUTE = 'scm-overrides';
+    const PREDEFINED_SNIPPET = 'predefined-snippet';
+
+    /** marks $entry, an object of $location, when the API answer $object says that it overrides a predefined one */
+    public static function markOverridesPredefined( DOMElement $entry, array $object, $location ): void
+    {
+        if( $location instanceof Snippet && $location->isPredefined() && $location->name() !== self::PREDEFINED_SNIPPET
+            && ( $object['override_loc'] ?? '' ) === self::PREDEFINED_SNIPPET && ( $object['override_type'] ?? '' ) === 'snippet' )
+            $entry->setAttribute( self::OVERRIDES_ATTRIBUTE, self::PREDEFINED_SNIPPET );
+    }
+
+    /**
+     * the object $name of a predefined snippet that overrides the one of 'predefined-snippet' - what a place uses that
+     * finds the name on none of its own levels; null: there is none
+     * @param object|null $pan the configuration
+     */
+    public static function overriddenPredefined( $pan, string $property, string $name )
+    {
+        if( !is_object( $pan ) || !method_exists( $pan, 'getSnippets' ) )
+            return null;
+        foreach( $pan->getSnippets() as $snippet )
+        {
+            if( !$snippet->isPredefined() || !isset( $snippet->$property ) || !is_object( $snippet->$property ) )
+                continue;
+            $o = $snippet->$property->find( $name, null, FALSE );
+            if( is_object( $o ) && isset( $o->xmlroot ) && $o->xmlroot instanceof DOMElement && $o->xmlroot->hasAttribute( self::OVERRIDES_ATTRIBUTE ) )
+                return $o;
+        }
+        return null;
+    }
+
     /** marks the sections of INTERNAL_ONLY_SECTIONS the entry does not have */
     public static function markNotRead( DOMElement $entry, string $resource ): void
     {
