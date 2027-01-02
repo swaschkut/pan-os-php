@@ -59,7 +59,7 @@ pan-os-php type=url-check in=panorama.xml location=<device group> file=urls.txt 
 | `ssh-user=`, `ssh-key=`, `ssh-port=`, `timeout=`, `nosave-login` | `ssh`: user name (password from the key store, else asked hidden and saved after the login - not with `nosave-login`), or a private key file; port (22); seconds per answer (30) |
 | `lookup-file=` | `file`: one line per URL – `url,category\|category` |
 | `implicit-asterisk` | URL list entries as on PAN-OS 10.1 and earlier (see below) |
-| `html=` | the result table (default `url-check.html`) |
+| `html=` | the result table (default `url-check.html`); a name that ends in `.xlsx` gives an Excel workbook |
 | `shadow-json` | the result as JSON (`url-check`: one entry per URL) |
 
 ## What happens

@@ -64,13 +64,13 @@ pan-os-php type=scm-export in=scm-api://<TSG> area=config config-internal=no out
 2. **Hierarchy:** the folders (Global, Prisma Access, Mobile Users, Remote Networks, own folders …) and snippets of the
    tenant are read from `api.strata.paloaltonetworks.com` (`/config/setup/v1/folders`, `/snippets`).
 3. **Objects:** for every type one `GET /config/<area>/v1/<type>?folder=<folder>` (or `snippet=`) is sent.
-   * Every folder and snippet is queried directly (`config-mode=all`, the default): the answer for a folder also
+   * The deepest folders and every snippet are queried (`config-mode=leaf`, the default): the answer for a folder also
      contains the objects it inherits from its parent folders, each with the folder / snippet it belongs to. The objects
-     are sorted into the folder or snippet they belong to – so every object is stored once, in its own folder.
-     (`config-mode=leaf` queries only the deepest folders – faster, but not complete: the SCM API may leave out
-     inherited objects of a parent folder in the answer of a child folder.)
+     are sorted into the folder or snippet they belong to – so every object is stored once, in its own folder. Every
+     folder in between is checked by count and queried directly when its count differs, so the export is complete.
+     (`config-mode=all` queries every folder directly – complete as well, but slow.)
    * Security rules are read per folder for `position=pre` and `position=post`.
-   * 8 queries run in parallel (`config-parallel=`), 1000 entries per page; HTTP 429 / 5xx are repeated with a pause.
+   * 16 queries run in parallel (`config-parallel=`; 8 after an HTTP 429), 10000 entries per page (`config-page-size=`); HTTP 429 / 5xx are repeated with a pause.
 4. **Errors:** an error of the whole tenant (Trusted IP List, wrong secret, no connection) stops the export with the
    reason. An error of one type (not licensed, no permission, type not allowed in a folder) is reported in the output
    and in `manifest.json`; the export continues.
@@ -117,7 +117,7 @@ pan-os-php type=rule in=scm-export://export/<TSG> location=any \
 |---|---|
 | `in=` | `scm-export://export/<TSG>` – the newest export of the TSG (or the folder of one export); `scm.xml` of step 2; `scm-api://<TSG>` – live from the tenant, nothing is kept |
 | `location=any` | rules of every folder and snippet; `location=<folder>` for one folder (its parent folders and attached snippets are loaded with it, for their objects) |
-| `filter=` | only some rules, e.g. `'filter=(action eq allow)'`, `'filter=(name regex /^web-/)'`, `'filter=(dst has G-Servers)'` |
+| `filter=` | only some rules, e.g. `'filter=(action is.allow)'`, `'filter=(name regex /^web-/)'`, `'filter=(dst has G-Servers)'` |
 | `actions=` | `exportToHtml:<file>` or `exportToExcel:<file>`, then options separated by `\|` |
 
 The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in the file name is written `//`.
@@ -133,7 +133,14 @@ The action name is case insensitive (`exporttohtml` = `exportToHtml`). A `/` in 
 | `ResolveScheduleSummary` | expiry of the schedule |
 | `ResolveGroupPath` | with `ResolveAddressSummary` / `ResolveServiceSummary`: the groups each object comes from, see below |
 | `ResolveAddressSummaryOLD` | as `ResolveAddressSummary`, plus the former summary `src_resolved_sumOLD` / `dst_resolved_sumOLD` – for comparing only |
+| `ResolveZoneSummary` | `from_resolved_value` / `to_resolved_value`: the zones, for a zone variable the zone it gets |
+| `ReachedDevices` | `reached_devices`, `reached_devices_resolved`, `reached_devices_count`: the firewalls / Prisma Access deployments the rule reaches (`(not known)`: the export does not say whether the deployment is set up – add `deployment-state` to the export) |
 | `ApplicationSeen`, `HitCount` | firewall / Panorama only (`in=api://`) – not for SCM |
+
+The additional argument `shadow-hidenotapplicablecolumns` leaves out the columns that can never hold a value for these
+rules (e.g. NAT columns with security rules) and names them in the output.
+
+A file name that ends in `.xlsx` gives a real Excel workbook. With `.xls` or `.html` the file holds HTML.
 
 ### The groups beside the names: `ResolveGroupPath`
 
@@ -141,15 +148,15 @@ Adds columns to the existing reports that say, line for line, where a member com
 
 ```bash
 pan-os-php type=rule in=scm-export://export/<TSG> location=any \
-  'actions=exportToExcel:rules.html,ResolveAddressSummary|ResolveServiceSummary|ResolveGroupPath'
+  'actions=exportToExcel:rules.xlsx,ResolveAddressSummary|ResolveServiceSummary|ResolveGroupPath'
 pan-os-php type=address in=scm-export://export/<TSG> location=any 'filter=(object is.group)' \
-  'actions=exportToExcel:address-groups.html,NestedMembers|ResolveGroupPath'
+  'actions=exportToExcel:address-groups.xlsx,NestedMembers|ResolveGroupPath'
 ```
 
 | Type | New column | Beside | Content |
 |---|---|---|---|
-| `rule` | `src_`, `dst_`, `service_resolved_nested_group` | `..._resolved_nested_name` | the groups from the one the rule names down to the one that holds the object (`G-ALL > G-WEB`); empty: named by the rule itself |
-| `address`, `service` | `member type` | `value` / `members` | `address` or `address-group`, `service` or `service-group` |
+| `rule` | `src_`, `dst_`, `service_resolved_nested_group` | `..._resolved_nested_name` | the groups from the one the rule names down to the one that holds the object (`G-ALL > G-WEB`); `---`: named by the rule itself |
+| `address`, `service` | `member type` | `value` / `members` | what each member is: `ip-netmask`, `ip-range`, `fqdn`, `group-static`, `group-dynamic`, …; `service-tcp`, `service-udp`, `group` |
 | `address`, `service` | `parent of nested member` (with `NestedMembers`) | `nested members` | the group that holds the object directly |
 
 An object that one group of the rule reaches in two ways is listed once, with the first way. `type=html-merger` keeps the lines of the columns side by side.
@@ -197,14 +204,15 @@ An object that one group of the rule reaches in two ways is listed once, with th
 
 | Column | Content |
 |---|---|
-| `location`, `rulebase`, `name` | folder / snippet, `pre` / `post`, rule name |
+| `location`, `rulebase`, `name` | folder / snippet, `pre` / `post` (empty in the folders of the Prisma Access deployments, e.g. Mobile Users), rule name |
 | `from`, `to`, `src`, `dst`, `service`, `application`, `action`, `tag`, profiles, `description`, … | the rule as configured (object names) |
+| `src_resolved_type` / `dst_resolved_type`, `service_resolved_type` | per object of the rule: what it is (`ip-netmask`, `fqdn`, `group-static`, `EDL`, `variable`, …; `service-tcp`, `service-udp`, `group`) |
 | `src_resolved_value` / `dst_resolved_value` | per object of the rule: its value; `group` for an address group |
 | `src_resolved_sum` / `dst_resolved_sum` | all addresses of the rule as IP ranges, groups expanded, overlaps merged; FQDN etc. by name |
 | `src_resolved_nested_name` / `dst_…` | every address object after expanding the groups |
 | `src_resolved_nested_value` / `dst_…` | the value of each of them (same order) |
 | `src_resolved_nested_location` / `dst_…` | the folder / snippet each of them is defined in |
-| `service_resolved_sum` | all ports of the rule; source ports (only where configured) as `sport:<protocol>/<ports>` |
+| `service_resolved_sum` | all ports of the rule; a timeout of the service behind its port (`tcp/443 timeout:3600`); source ports (only where configured) as `sport:<protocol>/<ports>` |
 | `service_resolved_nested_name` / `_value` / `_location` | the service objects after expanding the groups |
 | `service_count`, `service_count_tcp`, `service_count_udp` | number of ports |
 

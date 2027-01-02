@@ -135,6 +135,11 @@ compares with the live tenant before it writes.
    pan-os-php type=scm-change in=scm-api://<TSG> changes=change.json execute
    ```
 
+With a **full** export (rules included) write the XML first and change that file: `type=scm-export-xml
+in=scm-export://export/<TSG> out=scm.xml`, then step 2 with `in=scm.xml`. Directly on `in=scm-export://` the change
+request can hold an additional `tags` entry: a tag of a parent folder that a rule uses would be created again in the
+folder of the rule.
+
 Use the same export for steps 2 and 3 (`in=scm-export://export/<TSG>` takes the newest export of the TSG).
 
 ### Way (b): directly

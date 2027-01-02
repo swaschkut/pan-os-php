@@ -2,6 +2,7 @@ CHANGELOG
 
 2.1.63
 UTIL:
+* utils/README_scm-rule-report.md, README_url-check.md, README_custom-url-category.md | as the code is: config-mode=leaf is the default, 16 queries in parallel, filter (action is.allow), the options ResolveZoneSummary / ReachedDevices, the type columns, .xlsx; custom URL categories with a full export: over the XML file - documentation only
 * type=securityprofile actions=custom-url-category-add-member | the log also names the duplicates that are not added - already in the category, or more than once in members / file (also in another spelling: https://, upper case) - and their number; shadow-json: duplicates (in_category, in_input)
   test: tests/test_custom_url_category.php
 * type=scm-device-probe | NEW, read-only: the device list of Strata Cloud Manager can hold fewer firewalls than the folder list (no software version in the reports). Asks for the ones left out one by one - device by id, device by name, folder by id - and prints which query gives them. No host name, no tenant, of a serial number the last four digits only
