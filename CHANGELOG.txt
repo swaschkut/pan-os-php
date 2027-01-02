@@ -655,6 +655,8 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* type=variable / type=log-profile | SCM (in=scm-export://, in=scm-api://): false warning "zone-protection-profile ... not found" for every zone that names one - the zones were loaded without these profiles
+  test: tests/test_scm_zone_protection_profile_warning.php
 * SCM | the security profiles of a snippet attached to no folder were not read completely ("N security profiles not read completely": AV decoder, inline ML, advanced DNS) - the internal UI API was asked for the folders only. Now also for these snippets - type=scm-export (config/internal/), in=scm-api://. An existing export does not have the answers: export / import again
   test: tests/test_scm_internal_snippet_profiles.php
 * SCM | the QoS profiles are in the XML (network/qos/profile of the folder / snippet / firewall) - type=scm-export-xml, in=scm-export://, in=scm-api://; before, the run reported "qos-profiles: 0 / 1 - type not converted"

@@ -896,6 +896,8 @@ class PanSCMAPIConnector
             $this->typeArray[] = "regions";
             $this->typeArray[] = "services";
             $this->typeArray[] = "service-groups";
+            // the profiles the zones name: without them every zone that names one is warned "not found"
+            $this->typeArray[] = "zone-protection-profiles";
             $this->typeArray[] = "zones";
             $this->typeArray[] = "security-rules";
         }
@@ -971,6 +973,8 @@ class PanSCMAPIConnector
             // where the profiles are used ( where used, is.unused ): the zones and the rules
             if( $this->zoneTypeWithRules )
             {
+                // with the profiles the zones name: without them every zone that names one is warned "not found"
+                $this->typeArray[] = "zone-protection-profiles";
                 $this->typeArray[] = "zones";
                 $this->typeArray[] = "security-rules";
             }
