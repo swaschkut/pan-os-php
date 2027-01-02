@@ -216,7 +216,9 @@ foreach( $gen['requests'] as $r )
         // still referenced in the changed XML (e.g. file2 made from an XML of an older loader that did not have the
         // object, the reference resolved to a predefined object of the same name): not deleted
         $q = strpos($obj['name'], "'") === FALSE ? "'" . $obj['name'] . "'" : '"' . $obj['name'] . '"';
-        $stillRef = $xpNew->query("/config/devices/entry/*/entry//member[normalize-space(text())=" . $q . "]")->length;
+        // (container / snippet, and one level deeper device/cloud: Mobile Users, ..., device/on-prem)
+        $stillRef = $xpNew->query("/config/devices/entry/*/entry//member[normalize-space(text())=" . $q . "]"
+            . "|/config/devices/entry/device/*/entry//member[normalize-space(text())=" . $q . "]")->length;
         if( $stillRef > 0 )
         {
             $notChanged[] = array( 'type' => $resource, 'name' => $obj['name'], $scopeKey => $obj['scope'],
@@ -309,9 +311,14 @@ if( count($notChanged) > 0 )
 $gen['warnings'] = array_values(array_filter( isset($gen['warnings']) ? $gen['warnings'] : array(), function( $w ) use( $xpNew ){
     if( !preg_match("/^(folder|snippet|device) '(.*)': changes below <([^>]+)>/", $w, $m) )
         return TRUE;
-    $kind = array( 'folder' => 'container', 'snippet' => 'snippet', 'device' => 'device/*' );
-    $q = "/config/devices/entry/" . $kind[$m[1]] . "/entry[@name=" . ( strpos($m[2], "'") === FALSE ? "'" . $m[2] . "'" : '"' . $m[2] . '"' ) . "]/" . $m[3];
-    return $xpNew->query($q)->length > 0;
+    $kinds = array( 'folder' => array( 'container', 'device/cloud' ), 'snippet' => array( 'snippet' ), 'device' => array( 'device/on-prem' ) );
+    foreach( $kinds[$m[1]] as $kind )
+    {
+        $q = "/config/devices/entry/" . $kind . "/entry[@name=" . ( strpos($m[2], "'") === FALSE ? "'" . $m[2] . "'" : '"' . $m[2] . '"' ) . "]/" . $m[3];
+        if( $xpNew->query($q)->length > 0 )
+            return TRUE;
+    }
+    return FALSE;
 } ));
 if( !empty($gen['warnings']) )
     $change['warnings'] = $gen['warnings'];

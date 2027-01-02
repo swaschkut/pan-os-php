@@ -657,6 +657,8 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* type=scm-xml-to-change / scm-changes | changes in the folder of a Prisma Access deployment (Mobile Users, Mobile Users Explicit Proxy, Remote Networks, Service Connections) were taken for changes of a firewall: scm-xml-to-change put all of them under not_imported, scm-changes wrote requests with "device": "Mobile Users". Now "folder": "Mobile Users", as the SCM API has it. The folder itself is never created or moved (a warning); changed rules of these folders are still not sent (a warning: the XML has one rulebase for them, without pre / post). scm-xml-to-change: an object only a rule / group of such a folder or of a firewall still names is not deleted
+  test: tests/test_scm_change_deployment_folder.php
 * type=variable / type=log-profile | SCM (in=scm-export://, in=scm-api://): false warning "zone-protection-profile ... not found" for every zone that names one - the zones were loaded without these profiles
   test: tests/test_scm_zone_protection_profile_warning.php
 * SCM | the security profiles of a snippet attached to no folder were not read completely ("N security profiles not read completely": AV decoder, inline ML, advanced DNS) - the internal UI API was asked for the folders only. Now also for these snippets - type=scm-export (config/internal/), in=scm-api://. An existing export does not have the answers: export / import again

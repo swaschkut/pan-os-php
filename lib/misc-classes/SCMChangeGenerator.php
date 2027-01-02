@@ -194,7 +194,7 @@ class SCMChangeGenerator
 
         $this->folderParents = array();
         foreach( $newScopes as $scope )
-            if( $scope['scope_type'] == 'folder' )
+            if( $scope['scope_type'] == 'folder' && !isset($this->folderParents[$scope['scope']]) )
                 $this->folderParents[$scope['scope']] = $scope['parent'];
 
         $origObjects = array();
@@ -303,6 +303,12 @@ class SCMChangeGenerator
     // collect folders / snippets / devices and their objects
     // ------------------------------------------------------------------------------------------------
 
+    /**
+     * The Prisma Access deployments (device/cloud: Mobile Users, Remote Networks, ...) are folders for the SCM API
+     * ("folder": "Mobile Users"), only the firewalls (device/on-prem) are devices. 'deployment': the folder itself is
+     * given by SCM - its objects are changed, it is never created or moved. Its key is its own: a file can hold a
+     * container of the same name beside the (empty) deployment.
+     */
     private function collectScopes(DOMDocument $doc)
     {
         $xp = new DOMXPath($doc);
@@ -311,10 +317,12 @@ class SCMChangeGenerator
         $types = array(
             'folder' => "container/entry",
             'snippet' => "snippet/entry",
-            'device' => "device/on-prem/entry|$base/device/cloud/entry",
+            'deployment' => "device/cloud/entry",
+            'device' => "device/on-prem/entry",
         );
-        foreach( $types as $scopeType => $rel )
+        foreach( $types as $kind => $rel )
         {
+            $scopeType = $kind == 'deployment' ? 'folder' : $kind;
             $nodes = $xp->query("$base/" . $rel);
             foreach( $nodes as $node )
             {
@@ -333,8 +341,8 @@ class SCMChangeGenerator
                             if( $m->nodeType == XML_ELEMENT_NODE && $m->textContent !== 'predefined-snippet' && !in_array($m->textContent, $snippets) )
                                 $snippets[] = $m->textContent;
                 }
-                $scopes[$scopeType . "|" . $name] = array(
-                    'scope_type' => $scopeType, 'scope' => $name, 'node' => $node, 'xpath' => $this->xpathOf($node),
+                $scopes[$kind . "|" . $name] = array(
+                    'deployment' => $kind == 'deployment', 'scope_type' => $scopeType, 'scope' => $name, 'node' => $node, 'xpath' => $this->xpathOf($node),
                     'parent' => $parent, 'snippets' => $snippets,
                     'uuid' => $node->hasAttribute('uuid') ? $node->getAttribute('uuid') : null);
             }
@@ -593,6 +601,7 @@ class SCMChangeGenerator
     /**
      *  new snippet  -> POST snippets {name}
      *  new folder   -> POST folders {name, parent, snippets}
+     *  new deployment (Prisma Access) -> a warning: SCM has these folders once the deployment is set up; moved: a warning
      *  new device   -> PUT devices (the firewall must be onboarded): folder and snippets; skipped if it is not in SCM
      *  changed snippet list or parent of a folder / device -> PUT with "merge_lists": the listed snippets go on top
      *  in this order, snippets the live object has besides them stay below (so predefined snippets are kept)
@@ -606,6 +615,12 @@ class SCMChangeGenerator
             $resource = $resources[$scope['scope_type']];
             $orig = $origScopes[$key] ?? null;
 
+            if( $orig === null && $scope['deployment'] )
+            {
+                if( !empty($scope['snippets']) )
+                    $this->warnings[] = "folder '" . $scope['scope'] . "' (Prisma Access deployment) is not in the first file: its snippets (" . implode(", ", $scope['snippets']) . ") are not attached";
+                continue;
+            }
             if( $orig === null )
             {
                 if( $scope['scope_type'] == 'snippet' )
@@ -652,7 +667,9 @@ class SCMChangeGenerator
                 if( !empty($detached) )
                     $this->warnings[] = $scope['scope_type'] . " '" . $scope['scope'] . "': detaching snippets (" . implode(", ", $detached) . ") is not translated";
             }
-            if( $orig['parent'] !== $scope['parent'] )
+            if( $orig['parent'] !== $scope['parent'] && $scope['deployment'] )
+                $this->warnings[] = "folder '" . $scope['scope'] . "' (Prisma Access deployment): another parent is not translated, SCM does not move it";
+            elseif( $orig['parent'] !== $scope['parent'] )
             {
                 $field = $scope['scope_type'] == 'folder' ? 'parent' : 'folder';
                 $changed[$field] = $scope['parent'];
