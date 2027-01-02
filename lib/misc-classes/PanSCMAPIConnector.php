@@ -796,6 +796,8 @@ class PanSCMAPIConnector
 
             $this->typeArray[] = "log-forwarding-profiles";
 
+            // the custom URL categories of the rules and of the URL access profiles
+            $this->typeArray[] = "url-categories";
             $this->typeArray[] = "anti-spyware-profiles";
             $this->typeArray[] = "dns-security-profiles";
             $this->typeArray[] = "file-blocking-profiles";

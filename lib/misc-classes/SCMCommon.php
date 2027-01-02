@@ -523,7 +523,19 @@ class SCMCommon
         foreach( $pan->getSnippets() as $snippet )
             $n += $snippet->resolveReferences( $places );
         self::resolveLogSettings( $places );
+        self::resolveUrlCategories( $places );
         return $n;
+    }
+
+    /** the URL categories ( custom ones, lists, predefined ) the rules name */
+    private static function resolveUrlCategories( array $places ): void
+    {
+        foreach( $places as $place )
+            foreach( get_object_vars( $place ) as $store )
+                if( $store instanceof RuleStore )
+                    foreach( $store->rules() as $rule )
+                        if( isset( $rule->urlCategories ) && $rule->urlCategories instanceof UrlCategoryRuleContainer )
+                            $rule->urlCategories->resolveNames();
     }
 
     /** the log forwarding profiles the rules and zones name - a profile can be loaded after them ( the snippets come first ) */

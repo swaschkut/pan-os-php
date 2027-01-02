@@ -110,9 +110,7 @@ $direct->load_from_domxml( $base );
 ob_end_clean();
 foreach( array( 'XML file' => $file, 'export' => $direct ) as $from => $pan )
 {
-    // (in=scm-export:// keeps the URL categories of a rule by name only, of every category)
-    $here = $from === 'export' ? array_merge( $want, array( 'site-url' => '', 'snip-url' => '' ) ) : $want;
-    eq( $uses( $pan ), $here, $from . ': the lists are found everywhere; an own list of the predefined snippet and one of a custom snippet are not' );
+    eq( $uses( $pan ), $want, $from . ': the lists are found everywhere; an own list of the predefined snippet and one of a custom snippet are not' );
     $office = $pan->findSnippet( 'office-set' );
     eq( count( $office->EDLStore->find( 'Office v4' )->getReferences() ), 2, $from . ': the list knows both rules (where used, is.unused)' );
     eq( count( $office->EDLStore->find( 'Office own' )->getReferences() ), 0, $from . ': the other list is not used' );

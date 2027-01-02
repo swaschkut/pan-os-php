@@ -225,6 +225,18 @@ class UrlCategoryRuleContainer extends ObjRuleContainer
             if( $f !== null )
                 return $f;
         }
+        // SCM snippet: also 'All' and the snippets attached to 'All' ( the store of a snippet does not look there )
+        $location = $this->owner->owner->owner ?? null;
+        if( $location instanceof Snippet )
+            foreach( array( 'customURLProfileStore', 'EDLStore' ) as $property )
+            {
+                $f = PH::findForLocation( $location, $property, $name );
+                if( $f !== null )
+                {
+                    $f->addReference( $this );
+                    return $f;
+                }
+            }
         $root = array( 'PanoramaConf', 'PANConf', 'FawkesConf', 'BuckbeakConf' );
         if( isset( $this->owner->owner->owner->owner ) && in_array( get_class( $this->owner->owner->owner->owner ), $root, TRUE ) )
             $predefined_url_store = $this->owner->owner->owner->owner->urlStore;      // Panorama -> DeviceGroup -> RuleStore
@@ -234,6 +246,35 @@ class UrlCategoryRuleContainer extends ObjRuleContainer
             $predefined_url_store = $this->owner->owner->owner->owner->owner->urlStore;
         $predefined_url_store->getURLPredefinedStore( $predefined_url_store );
         return $predefined_url_store->find( $name, $this );
+    }
+
+    /**
+     * SCM: the categories the rule names and that were not known when it was loaded (in=scm-export:// / in=scm-api:// keep
+     * them by name; a snippet is loaded before 'All') - called once everything is loaded. The XML is not changed; a name
+     * pan-os-php does not know stays a name.
+     */
+    public function resolveNames(): void
+    {
+        if( $this->owner->xmlroot === null )
+            return;
+        $node = DH::findFirstElement( 'category', $this->owner->xmlroot );
+        if( $node === FALSE )
+            return;
+        $this->xmlroot = $node;
+        $names = $this->memberNames();
+        $known = array();
+        foreach( $this->o as $o )
+            $known[$o->name()] = $o;
+        if( count( array_diff( $names, array_map( 'strval', array_keys( $known ) ) ) ) === 0 )
+            return;
+        $this->o = array();
+        foreach( $names as $name )
+        {
+            $o = $known[$name] ?? $this->findCategory( $name );
+            if( $o !== null && !in_array( $o, $this->o, TRUE ) )
+                $this->o[] = $o;
+        }
+        $this->fasthashcomp = null;
     }
 
     /** the member names in the XML (also the ones pan-os-php does not know) */
@@ -529,6 +570,15 @@ class UrlCategoryRuleContainer extends ObjRuleContainer
 
         if( $this->appDef )
             $fasthashcomp .= '.app-default';
+
+        // names pan-os-php does not know: two rules with different ones are not the same ( rule-merger additionalmatch=urlcategory )
+        $known = array();
+        foreach( $tmpa as $o )
+            $known[] = $o->name();
+        $unknown = array_diff( $this->memberNames(), $known );
+        sort( $unknown );
+        foreach( $unknown as $name )
+            $fasthashcomp .= '.*/?' . $name;
 
         $this->fasthashcomp = md5($fasthashcomp, TRUE);
 

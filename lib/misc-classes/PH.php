@@ -31,6 +31,7 @@ class PH
 
         foreach( PH::$argv as $argIndex => $arg )
         {
+            $argAsGiven = $arg;     // a file name keeps its spelling
             $arg = strtolower($arg);
             if( $arg == 'shadow-disableoutputformatting' )
             {
@@ -101,7 +102,7 @@ class PH
                 //Todo: check if shadow-json=file
                 if( str_contains($arg, '=') )
                 {
-                    $arg_array = explode( "=", $arg );
+                    $arg_array = explode( "=", $argAsGiven, 2 );
                     PH::$shadow_json_filename = $arg_array[1];
                 }
 
@@ -169,7 +170,7 @@ class PH
                 #if( isset(PH::$args['projectfolder']) )
                 #    $projectFolder = PH::$args['projectfolder']."/";
 
-                $arg_array = explode( "=", $arg );
+                $arg_array = explode( "=", $argAsGiven, 2 );
 
                 #PH::$shadow_bp_jsonfilename = $projectFolder.$arg_array[1];
                 PH::$shadow_bp_jsonfilename = $arg_array[1];

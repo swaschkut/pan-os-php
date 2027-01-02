@@ -658,6 +658,12 @@ UTIL:
   test: tests/test_config_viewer.php
 
 BUGFIX:
+* URL categories of a rule (custom category, external dynamic list, predefined category):
+  - SCM: the rule of a snippet that names a category of 'All' (or of a snippet attached to 'All') did not have the object - the category was shown as unused, delete would have removed it. XML file (also every version in the config viewer), in=scm-export://, in=scm-api://
+  - in=scm-export:// / in=scm-api:// | the rules kept every category by name only, the same wrong is.unused / where used. type=rule also loads the custom URL categories now
+  - type=rule-merger additionalmatch=urlcategory | rules with different categories pan-os-php does not know (e.g. newer than predefined.xml) were taken as equal and merged into one with the category of the first
+  test: tests/test_scm_rule_url_category.php
+* shadow-bpjsonfile= / shadow-json= | the file name was changed to lower case: under Linux "No such file or directory" when the path has a capital letter - also the steps of a playbook (visibility.json) when pan-os-php itself lies in such a folder
 * load order: an object is loaded before what names it, in every place of a configuration (also every version in the config viewer). Where used / references, is.unused and delete were wrong for:
   - firewall / template: a certificate of a vsys named by a decryption rule was shown as unused
   - SCM snippet and firewall (on-prem): an external dynamic list named in an address group of the same place became a tmp object in the group, the list was shown as unused
